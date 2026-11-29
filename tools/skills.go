@@ -56,6 +56,10 @@ type ListSkillsParams struct {
 // 2026-07-28 requires it on every result. go-sdk sets it only on the standard
 // methods' results and does not expose which revision a request uses, so the
 // skills results always carry it; older clients ignore the unknown field.
+//
+// Revisit this once go-sdk sets resultType on the results of custom methods
+// (it does not as of v1.9.0-pre.1): drop this constant and the ResultType
+// fields if the SDK fills it in itself, or embed the type it exports for it.
 const resultTypeComplete = "complete"
 
 // skillsCacheable is the cache-control of the skills results, which 2026-07-28
