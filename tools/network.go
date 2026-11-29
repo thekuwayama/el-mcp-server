@@ -29,7 +29,7 @@ func parseEOJAndEPC(eojHex, epcHex string) (uint32, byte, *mcp.CallToolResult) {
 func registerNetworkTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "discover_devices",
-		Description: "LAN内のECHONET Lite機器を探索します。UDPマルチキャストでノードプロファイルに問い合わせ、応答した機器のIPアドレスとEOJ一覧を、機器クラス名とともに返します。with_manufacturerを指定すると、機器オブジェクトごとにEPC 8Aを取得してメーカー名も返します。",
+		Description: "LAN内のECHONET Lite機器を探索します。UDPマルチキャストでノードプロファイルに問い合わせ、応答した機器のIPアドレスとEOJ一覧を返します。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, discoverDevices)
 
@@ -52,13 +52,12 @@ func registerNetworkTools(s *mcp.Server) {
 }
 
 type discoverDevicesParams struct {
-	TimeoutSec       int  `json:"timeout_sec,omitempty" jsonschema:"探索タイムアウト秒数(デフォルト3秒)。LAN環境に合わせて1〜10を指定。"`
-	WithManufacturer bool `json:"with_manufacturer,omitempty" jsonschema:"trueにすると、機器オブジェクトごとにEPC 8A(メーカーコード)を取得してメーカー名を付けます。機器ごとに問い合わせるため、その分時間がかかります。"`
+	TimeoutSec int `json:"timeout_sec,omitempty" jsonschema:"探索タイムアウト秒数(デフォルト3秒)。LAN環境に合わせて1〜10を指定。"`
 }
 
-// manufacturerTimeout bounds each EPC 8A Get of discover_devices'
-// with_manufacturer. The Gets run one at a time, because every request binds
-// UDP port 3610.
+// manufacturerTimeout bounds each EPC 8A Get that discover_devices sends after
+// the discovery. The Gets run one at a time, because every request binds UDP
+// port 3610.
 const manufacturerTimeout = 2 * time.Second
 
 type discoveredDevice struct {
@@ -69,8 +68,7 @@ type discoveredDevice struct {
 
 // discoveredObject describes one device object of a discovered node. The
 // class name comes from the embedded MRA; the manufacturer fields are set
-// only with with_manufacturer, and only when the object answers EPC 8A with a
-// code.
+// only when the object answers EPC 8A with a code.
 type discoveredObject struct {
 	EOJ              string `json:"eoj"`
 	ClassName        string `json:"class_name,omitempty"`
@@ -121,11 +119,8 @@ func discoverDevices(ctx context.Context, _ *mcp.CallToolRequest, params *discov
 		for j, eoj := range r.EOJs {
 			eojs[j] = formatEOJ(eoj)
 		}
-		var getManufacturer func(context.Context, uint32) ([]byte, error)
-		if params.WithManufacturer {
-			getManufacturer = func(ctx context.Context, eoj uint32) ([]byte, error) {
-				return echonet.GetProperty(ctx, r.IP, eoj, 0x8A, manufacturerTimeout)
-			}
+		getManufacturer := func(ctx context.Context, eoj uint32) ([]byte, error) {
+			return echonet.GetProperty(ctx, r.IP, eoj, 0x8A, manufacturerTimeout)
 		}
 		devices[i] = discoveredDevice{IP: r.IP, EOJs: eojs, Objects: describeObjects(ctx, r.EOJs, getManufacturer)}
 	}
