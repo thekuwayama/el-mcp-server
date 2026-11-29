@@ -52,7 +52,7 @@ func registerNetworkTools(s *mcp.Server) {
 }
 
 type discoverDevicesParams struct {
-	TimeoutSec int `json:"timeout_sec" jsonschema:"探索タイムアウト秒数(デフォルト3秒)。LAN環境に合わせて1〜10を指定。"`
+	TimeoutSec int `json:"timeout_sec,omitempty" jsonschema:"探索タイムアウト秒数(デフォルト3秒)。LAN環境に合わせて1〜10を指定。"`
 }
 
 type discoveredDevice struct {
