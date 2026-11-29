@@ -47,6 +47,14 @@ func TestSearchNameSubstringOnly(t *testing.T) {
 	}
 }
 
+// TestSearchEnglishBrandDoesNotMatch documents that the list holds the
+// official Japanese company names, so an English brand name finds nothing.
+func TestSearchEnglishBrandDoesNotMatch(t *testing.T) {
+	if got := Search("SHARP"); got != nil {
+		t.Errorf("Search(SHARP) = %v, want nil", got)
+	}
+}
+
 func TestSearchEmptyQuery(t *testing.T) {
 	for _, q := range []string{"", "  ", "　"} {
 		if got := Search(q); got != nil {
