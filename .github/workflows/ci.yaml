@@ -33,3 +33,9 @@ jobs:
       - run: go build -o el-mcp-server .
 
       - run: go build ./cmd/update-mra ./cmd/gen-manufacturers ./cmd/gen-mcpb-manifest
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - run: make mcpinspect
