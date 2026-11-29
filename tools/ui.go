@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -305,6 +306,31 @@ func uiTools() []uiTool {
 			add: uiToolHandler(renderSmartmeterUI),
 		},
 	}
+}
+
+// AppTool is the MCP Apps UI metadata a render_*_ui tool declares: the
+// ui:// resource it renders into and the MIME type that resource is served as.
+type AppTool struct {
+	ToolName         string `json:"toolName"`
+	ResourceURI      string `json:"resourceUri"`
+	ResourceMIMEType string `json:"resourceMimeType"`
+}
+
+// AppTools returns the MCP Apps UI metadata of the render_*_ui tools, sorted
+// by tool name. It reads the registration table directly, without going
+// through the MCP protocol, so it can serve as the expected value for what a
+// client observes over the wire.
+func AppTools() []AppTool {
+	var ts []AppTool
+	for _, t := range uiTools() {
+		ts = append(ts, AppTool{
+			ToolName:         t.name,
+			ResourceURI:      t.uri,
+			ResourceMIMEType: MCPAppsUIMimeType,
+		})
+	}
+	slices.SortFunc(ts, func(a, b AppTool) int { return strings.Compare(a.ToolName, b.ToolName) })
+	return ts
 }
 
 func registerUITools(s *mcp.Server) {

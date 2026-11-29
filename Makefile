@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help build test mcpb server-json generate manufacturers mra clean
+.PHONY: help build test mcpinspect mcpinspect-strict mcpinspect-apps mcpinspect-skills app-info mcpinspect-app-info mcpb server-json generate manufacturers mra clean
 
 VERSION ?= $(shell TZ=Asia/Tokyo date +%Y%m%d)
 LDFLAGS := -X main.version=$(VERSION)
@@ -8,6 +8,8 @@ MCPB_TARGETS := darwin/arm64/darwin windows/amd64/win32
 RELEASE_URL := https://github.com/thekuwayama/el-mcp-server/releases/download
 MANUFACTURERS_DIR := echonet/spec/manufacturers
 MRA_DIR := echonet/spec/mra
+INSPECTOR := npx --no-install mcp-inspector --cli ./el-mcp-server
+WITH_TMPDIR = tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT;
 
 ## show this help
 help:
@@ -20,6 +22,31 @@ build:
 ## run tests
 test:
 	go test ./...
+
+## run the MCP Inspector checks
+mcpinspect: mcpinspect-strict mcpinspect-apps mcpinspect-skills
+
+## check the tool schemas for portability errors
+mcpinspect-strict: build node_modules
+	$(INSPECTOR) -q --method tools/list --strict > /dev/null
+
+## compare the MCP Apps metadata of the tools with the output of cmd/gen-app-info
+mcpinspect-apps: build node_modules
+	@set -e; $(WITH_TMPDIR) \
+	$(MAKE) -s --no-print-directory app-info > $$tmp/expected.ndjson; \
+	$(MAKE) -s --no-print-directory mcpinspect-app-info > $$tmp/app-info.ndjson; \
+	jq -c 'select(.hasApp) | if .resourceError then error("\(.toolName): \(.resourceError)") else {toolName, resourceUri, resourceMimeType} end' $$tmp/app-info.ndjson | LC_ALL=C sort > $$tmp/actual.ndjson; \
+	diff -u $$tmp/expected.ndjson $$tmp/actual.ndjson
+
+app-info:
+	@go run ./cmd/gen-app-info
+
+mcpinspect-app-info: build node_modules
+	@$(INSPECTOR) -q --method tools/list --app-info --advertise-apps
+
+## verify the skills for SEP-2640 conformance and digests
+mcpinspect-skills: build node_modules
+	$(INSPECTOR) -q --method skills/list --verify > /dev/null
 
 ## cross-build the .mcpb bundles (darwin_arm64, windows_amd64)
 mcpb: node_modules
@@ -56,7 +83,7 @@ generate: manufacturers mra
 ## regenerate manufacturer codes from echonet.jp
 manufacturers:
 	@set -e; url=$$(sed -n '2p' $(MANUFACTURERS_DIR)/VERSION); \
-	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	$(WITH_TMPDIR) \
 	cp $(MANUFACTURERS_DIR)/codes.json $$tmp/codes.json.orig; \
 	curl -fsSL -o $$tmp/list_code.xlsx "$$url"; \
 	go run ./cmd/gen-manufacturers $$tmp/list_code.xlsx; \

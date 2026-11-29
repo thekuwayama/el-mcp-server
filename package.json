@@ -1,8 +1,9 @@
 {
   "private": true,
-  "description": "Node.js tooling used to pack the .mcpb bundles (see the mcpb target in the Makefile)",
+  "description": "Node.js tooling used to pack the .mcpb bundles and inspect the MCP server",
   "devDependencies": {
-    "@anthropic-ai/mcpb": "2.1.2"
+    "@anthropic-ai/mcpb": "2.1.2",
+    "@modelcontextprotocol/inspector": "2.17.0"
   },
   "overrides": {
     "tmp": "^0.2.6"
