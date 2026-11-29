@@ -8,7 +8,9 @@ MCPB_TARGETS := darwin/arm64/darwin windows/amd64/win32
 RELEASE_URL := https://github.com/thekuwayama/el-mcp-server/releases/download
 MANUFACTURERS_DIR := echonet/spec/manufacturers
 MRA_DIR := echonet/spec/mra
-INSPECTOR := npx --no-install mcp-inspector --cli ./el-mcp-server
+PROTOCOL_ERA ?= legacy
+PROTOCOL_ERAS := legacy modern
+INSPECTOR := npx --no-install mcp-inspector --cli ./el-mcp-server --protocol-era $(PROTOCOL_ERA)
 WITH_TMPDIR = tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT;
 
 ## show this help
@@ -23,8 +25,12 @@ build:
 test:
 	go test ./...
 
-## run the MCP Inspector checks
-mcpinspect: mcpinspect-strict mcpinspect-apps mcpinspect-skills
+## run the MCP Inspector checks with each protocol era
+mcpinspect:
+	@set -e; for era in $(PROTOCOL_ERAS); do \
+		echo "==> protocol era: $$era"; \
+		$(MAKE) --no-print-directory mcpinspect-strict mcpinspect-apps mcpinspect-skills PROTOCOL_ERA=$$era; \
+	done
 
 ## check the tool schemas for portability errors
 mcpinspect-strict: build node_modules

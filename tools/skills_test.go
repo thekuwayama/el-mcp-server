@@ -64,6 +64,12 @@ func TestSkillsOverMCP(t *testing.T) {
 	if len(list.Skills) != 1 || list.Skills[0].URI != "skill://smartmeter-dashboard/SKILL.md" {
 		t.Fatalf("skills/list = %+v, want only skill://smartmeter-dashboard/SKILL.md", list.Skills)
 	}
+	if list.ResultType != resultTypeComplete {
+		t.Errorf("skills/list resultType = %q, want %q", list.ResultType, resultTypeComplete)
+	}
+	if list.Cacheable != skillsCacheable {
+		t.Errorf("skills/list cache-control = %+v, want %+v", list.Cacheable, skillsCacheable)
+	}
 
 	for _, skill := range list.Skills {
 		if skill.Frontmatter["name"] == "" || skill.Frontmatter["description"] == "" {
@@ -102,6 +108,12 @@ func TestSkillsOverMCP(t *testing.T) {
 		}
 		if got.Skill == nil || got.Skill.URI != skill.URI || len(got.Skill.Resources) != len(skill.Resources) {
 			t.Errorf("skills/get(%s) = %+v, want the skills/list entry", skill.URI, got.Skill)
+		}
+		if got.ResultType != resultTypeComplete {
+			t.Errorf("skills/get(%s) resultType = %q, want %q", skill.URI, got.ResultType, resultTypeComplete)
+		}
+		if got.Cacheable != skillsCacheable {
+			t.Errorf("skills/get(%s) cache-control = %+v, want %+v", skill.URI, got.Cacheable, skillsCacheable)
 		}
 	}
 
