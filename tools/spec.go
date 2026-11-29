@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/thekuwayama/el-mcp-server/echonet"
 	"github.com/thekuwayama/el-mcp-server/echonet/spec"
+	"github.com/thekuwayama/el-mcp-server/echonet/spec/manufacturers"
 )
 
 func registerSpecTools(s *mcp.Server) {
@@ -32,6 +33,44 @@ func registerSpecTools(s *mcp.Server) {
 		Description: "指定機器クラス(EOJ)の特定EPC詳細(データ型・単位・アクセス規則・説明)を返します。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, getEPCDetail)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "search_manufacturer",
+		Description: "ECHONET Liteのメーカーコード一覧から、メーカー名の部分一致またはメーカーコード(6桁16進)でメーカーを検索します。メーカー名はEPC 8Aの値に対応する正式な社名です。",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, searchManufacturer)
+}
+
+// maxManufacturerLimit is the upper bound of search_manufacturer's limit.
+const maxManufacturerLimit = 100
+
+type searchManufacturerParams struct {
+	Query string `json:"query" jsonschema:"メーカー名の一部またはメーカーコード(6桁16進)。例: ニチコン, 000005"`
+	Limit int    `json:"limit,omitempty" jsonschema:"最大取得件数(デフォルト20, 最大100)"`
+}
+
+type searchManufacturerResult struct {
+	Total         int                          `json:"total"`
+	Manufacturers []manufacturers.Manufacturer `json:"manufacturers"`
+}
+
+func searchManufacturer(_ context.Context, _ *mcp.CallToolRequest, params *searchManufacturerParams) (*mcp.CallToolResult, any, error) {
+	limit := params.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > maxManufacturerLimit {
+		limit = maxManufacturerLimit
+	}
+
+	found := manufacturers.Search(params.Query)
+	if len(found) == 0 {
+		return textResult(fmt.Sprintf("'%s' に一致するメーカーが見つかりませんでした。", params.Query)), nil, nil
+	}
+	return jsonResult(searchManufacturerResult{
+		Total:         len(found),
+		Manufacturers: found[:min(limit, len(found))],
+	})
 }
 
 type searchDeviceClassParams struct {

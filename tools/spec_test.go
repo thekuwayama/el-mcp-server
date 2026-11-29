@@ -342,3 +342,49 @@ func TestFormatEPC(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchManufacturer(t *testing.T) {
+	res, _, err := searchManufacturer(context.Background(), nil, &searchManufacturerParams{Query: "ニチコン"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got searchManufacturerResult
+	if err := json.Unmarshal([]byte(resultText(t, res)), &got); err != nil {
+		t.Fatalf("no match: %s", resultText(t, res))
+	}
+	if got.Total != 3 || len(got.Manufacturers) != 3 || got.Manufacturers[0].Name != "ニチコン株式会社" {
+		t.Errorf("search_manufacturer(ニチコン) = %+v, want the 3 ニチコン entries", got)
+	}
+}
+
+func TestSearchManufacturerLimit(t *testing.T) {
+	for _, tt := range []struct {
+		limit, want int
+	}{
+		{0, 20},
+		{5, 5},
+		{1000, maxManufacturerLimit},
+	} {
+		res, _, err := searchManufacturer(context.Background(), nil, &searchManufacturerParams{Query: "株式会社", Limit: tt.limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got searchManufacturerResult
+		if err := json.Unmarshal([]byte(resultText(t, res)), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Manufacturers) != tt.want || got.Total <= tt.want {
+			t.Errorf("limit %d: %d of %d manufacturers, want %d", tt.limit, len(got.Manufacturers), got.Total, tt.want)
+		}
+	}
+}
+
+func TestSearchManufacturerNoMatch(t *testing.T) {
+	res, _, err := searchManufacturer(context.Background(), nil, &searchManufacturerParams{Query: "存在しないメーカー"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError || !strings.Contains(resultText(t, res), "見つかりませんでした") {
+		t.Errorf("search_manufacturer(no match) = %+v", res)
+	}
+}
