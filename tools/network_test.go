@@ -160,3 +160,59 @@ func TestConfirmPropertyWrite(t *testing.T) {
 		}
 	})
 }
+
+func TestDescribeObjects(t *testing.T) {
+	eojs := []uint32{0x027D01, 0x027901, 0xFFFF01}
+	answers := map[uint32][]byte{
+		0x027D01: {0x00, 0x00, 0x6C}, // ニチコン株式会社
+		0x027901: {0xFF, 0xFF, 0xFE}, // not in the code list
+		// 0xFFFF01 does not answer EPC 8A.
+	}
+	var asked []uint32
+	getManufacturer := func(_ context.Context, eoj uint32) ([]byte, error) {
+		asked = append(asked, eoj)
+		edt, ok := answers[eoj]
+		if !ok {
+			return nil, errors.New("timeout")
+		}
+		return edt, nil
+	}
+
+	got := describeObjects(context.Background(), eojs, getManufacturer)
+	want := []discoveredObject{
+		{EOJ: "027D01", ClassName: "蓄電池", ManufacturerCode: "00006C", ManufacturerName: "ニチコン株式会社"},
+		{EOJ: "027901", ClassName: "住宅用太陽光発電", ManufacturerCode: "FFFFFE"},
+		{EOJ: "FFFF01"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("describeObjects() = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("objects[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if len(asked) != len(eojs) {
+		t.Errorf("asked EPC 8A of %X, want every object", asked)
+	}
+}
+
+func TestDescribeObjectsWithoutManufacturer(t *testing.T) {
+	got := describeObjects(context.Background(), []uint32{0x013001}, nil)
+	if len(got) != 1 || got[0] != (discoveredObject{EOJ: "013001", ClassName: "家庭用エアコン"}) {
+		t.Errorf("describeObjects() = %+v, want only the EOJ and class name", got)
+	}
+}
+
+func TestDescribeObjectsStopsAskingWhenCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	called := false
+	got := describeObjects(ctx, []uint32{0x027D01}, func(context.Context, uint32) ([]byte, error) {
+		called = true
+		return []byte{0x00, 0x00, 0x6C}, nil
+	})
+	if called || got[0].ManufacturerName != "" || got[0].ClassName != "蓄電池" {
+		t.Errorf("describeObjects() after cancel = %+v, called = %v", got, called)
+	}
+}

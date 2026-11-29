@@ -51,7 +51,7 @@ ECHONET Lite Appendix の公式機械可読版 [MRA (Machine Readable Appendix)]
 
 | ツール | 概要 |
 |---|---|
-| `discover_devices` | マルチキャスト（224.0.23.0）で LAN 内の機器を探索 |
+| `discover_devices` | マルチキャスト（224.0.23.0）で LAN 内の機器を探索し、EOJ ごとに機器クラス名を付与。`with_manufacturer` を指定すると、機器オブジェクトごとに EPC `8A` を取得してメーカー名も付与 |
 | `get_property` | 指定機器の EPC プロパティ値を Get で取得。EPC `8A`（メーカーコード）は `manufacturer_name` フィールドも自動付与 |
 | `set_property` | 指定機器の EPC プロパティ値を SetC（応答あり）で書き込み。**機器の実際の状態を変更します**（`ReadOnlyHint: false` / `DestructiveHint: true`）。書き込み可否・EDT の形式は事前に `get_epc_detail` で確認してください |
 
