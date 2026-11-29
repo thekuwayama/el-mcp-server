@@ -55,9 +55,47 @@ type discoverDevicesParams struct {
 	TimeoutSec int `json:"timeout_sec,omitempty" jsonschema:"探索タイムアウト秒数(デフォルト3秒)。LAN環境に合わせて1〜10を指定。"`
 }
 
+// manufacturerTimeout bounds each EPC 8A Get that discover_devices sends after
+// the discovery. The Gets run one at a time, because every request binds UDP
+// port 3610.
+const manufacturerTimeout = 2 * time.Second
+
 type discoveredDevice struct {
-	IP   string   `json:"ip"`
-	EOJs []string `json:"eojs"`
+	IP      string             `json:"ip"`
+	EOJs    []string           `json:"eojs"`
+	Objects []discoveredObject `json:"objects"`
+}
+
+// discoveredObject describes one device object of a discovered node. The
+// class name comes from the embedded MRA; the manufacturer fields are set
+// only when the object answers EPC 8A with a code.
+type discoveredObject struct {
+	EOJ              string `json:"eoj"`
+	ClassName        string `json:"class_name,omitempty"`
+	ManufacturerCode string `json:"manufacturer_code,omitempty"`
+	ManufacturerName string `json:"manufacturer_name,omitempty"`
+}
+
+// describeObjects builds the objects of a discovered node. getManufacturer
+// returns the EPC 8A EDT of an object; nil skips the manufacturer lookup.
+func describeObjects(ctx context.Context, eojs []uint32, getManufacturer func(ctx context.Context, eoj uint32) ([]byte, error)) []discoveredObject {
+	objects := make([]discoveredObject, len(eojs))
+	for i, eoj := range eojs {
+		eojHex := formatEOJ(eoj)
+		obj := discoveredObject{EOJ: eojHex}
+		if cls, ok := findClass(eojHex[:4]); ok {
+			obj.ClassName = cls.NameJP
+		}
+		if getManufacturer != nil && ctx.Err() == nil {
+			if edt, err := getManufacturer(ctx, eoj); err == nil && len(edt) == 3 {
+				// Same form as search_manufacturer's codes, e.g. "00006C".
+				obj.ManufacturerCode = fmt.Sprintf("%02X%02X%02X", edt[0], edt[1], edt[2])
+				obj.ManufacturerName, _ = manufacturers.Lookup(edt)
+			}
+		}
+		objects[i] = obj
+	}
+	return objects
 }
 
 func discoverDevices(ctx context.Context, _ *mcp.CallToolRequest, params *discoverDevicesParams) (*mcp.CallToolResult, any, error) {
@@ -81,7 +119,10 @@ func discoverDevices(ctx context.Context, _ *mcp.CallToolRequest, params *discov
 		for j, eoj := range r.EOJs {
 			eojs[j] = formatEOJ(eoj)
 		}
-		devices[i] = discoveredDevice{IP: r.IP, EOJs: eojs}
+		getManufacturer := func(ctx context.Context, eoj uint32) ([]byte, error) {
+			return echonet.GetProperty(ctx, r.IP, eoj, 0x8A, manufacturerTimeout)
+		}
+		devices[i] = discoveredDevice{IP: r.IP, EOJs: eojs, Objects: describeObjects(ctx, r.EOJs, getManufacturer)}
 	}
 	return jsonResult(devices)
 }
