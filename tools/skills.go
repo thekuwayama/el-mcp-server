@@ -52,10 +52,23 @@ type ListSkillsParams struct {
 	Cursor string `json:"cursor,omitempty"`
 }
 
+// resultTypeComplete is the resultType of a final result. Protocol revision
+// 2026-07-28 requires it on every result. go-sdk sets it only on the standard
+// methods' results and does not expose which revision a request uses, so the
+// skills results always carry it; older clients ignore the unknown field.
+const resultTypeComplete = "complete"
+
+// skillsCacheable is the cache-control of the skills results, which 2026-07-28
+// also requires. It matches what go-sdk sends for the standard list methods by
+// default: immediately stale, cacheable by anyone.
+var skillsCacheable = mcp.Cacheable{TTLMs: 0, CacheScope: "public"}
+
 // ListSkillsResult is the result of skills/list. All skills fit in one page,
 // so nextCursor is never set.
 type ListSkillsResult struct {
 	mcp.ResultBase
+	mcp.Cacheable
+	ResultType string  `json:"resultType,omitempty"`
 	Skills     []Skill `json:"skills"`
 	NextCursor string  `json:"nextCursor,omitempty"`
 }
@@ -69,7 +82,9 @@ type GetSkillParams struct {
 // GetSkillResult is the result of skills/get.
 type GetSkillResult struct {
 	mcp.ResultBase
-	Skill *Skill `json:"skill"`
+	mcp.Cacheable
+	ResultType string `json:"resultType,omitempty"`
+	Skill      *Skill `json:"skill"`
 }
 
 // skillFile is a file of a skill, with its served URI and content.
@@ -242,7 +257,7 @@ func registerSkillSet(s *mcp.Server, set *skillSet) {
 			if params != nil && params.Cursor != "" {
 				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid cursor"}
 			}
-			return &ListSkillsResult{Skills: set.skills}, nil
+			return &ListSkillsResult{Cacheable: skillsCacheable, ResultType: resultTypeComplete, Skills: set.skills}, nil
 		}); err != nil {
 		panic(err)
 	}
@@ -256,7 +271,7 @@ func registerSkillSet(s *mcp.Server, set *skillSet) {
 			if !ok {
 				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown skill: %s", params.URI)}
 			}
-			return &GetSkillResult{Skill: &skill}, nil
+			return &GetSkillResult{Cacheable: skillsCacheable, ResultType: resultTypeComplete, Skill: &skill}, nil
 		}); err != nil {
 		panic(err)
 	}
