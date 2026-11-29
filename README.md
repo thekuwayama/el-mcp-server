@@ -10,20 +10,21 @@ ECHONET Lite の情報を AI から利用可能にする MCP (Model Context Prot
 
 4 系統のツール群があります。機器へ書き込む `set_property` と `render_smartmeter_ui` を除くすべてのツールは読み取り専用（`ReadOnlyHint: true`）です:
 
-- **仕様検索** — 埋め込み (`//go:embed`) MRA JSON をプロセス内で検索 (外部通信なし)
+- **仕様検索** — 埋め込み (`//go:embed`) MRA JSON・メーカーコード一覧をプロセス内で検索 (外部通信なし)
 - **機器通信** — LAN 上の ECHONET Lite 機器へ UDP で問い合わせ
 - **製品検索** — echonet.jp へ HTTP でリクエスト
 - **UI 表示** — 機器通信結果を MCP Apps 対応クライアントでダッシュボード表示
 
 ### 仕様検索（静的データ）
 
-ECHONET Lite Appendix の公式機械可読版 [MRA (Machine Readable Appendix)](https://echonet.jp/spec_mra_rr3/) の JSON データを埋め込んで検索します。
+ECHONET Lite Appendix の公式機械可読版 [MRA (Machine Readable Appendix)](https://echonet.jp/spec_mra_rr3/) の JSON データと、[メーカーコード一覧](#データソース)を埋め込んで検索します。
 
 | ツール | 概要 |
 |---|---|
 | `search_device_class` | 名前・キーワード・EOJ コードで機器クラスを検索 |
 | `list_epc` | 機器クラスの EPC（プロパティコード）一覧を取得 |
 | `get_epc_detail` | 特定 EPC の詳細（データ型・単位・アクセス規則）を取得 |
+| `search_manufacturer` | メーカー名の部分一致・メーカーコードでメーカーを検索 |
 
 収録機器クラス（全 16 クラス）:
 
@@ -241,7 +242,7 @@ el-mcp-server -transport http
 - [ECHONET Lite 規格書 Ver.1.14](https://echonet.jp/spec_v114_lite/) — フレーム構造・UDP 通信仕様
 - [MRA (Machine Readable Appendix) v1.4.0](https://echonet.jp/spec_mra_rr3/) — 機器クラス・EPC 定義。Appendix Release R の公式 JSON 版を `echonet/spec/mra/` に収録し、ビルド時に埋め込み
 - [ECHONET Lite 認証製品検索](https://echonet.jp/product/echonet-lite/) — `search_certified_products` が実行時に取得
-- [メーカーコード一覧](https://echonet.jp/wp/wp-content/uploads/pdf/General/Echonet/ManufacturerCode/list_code.xlsx) — EPC `8A` の解決用。`echonet/spec/manufacturers/codes.json` に収録し、ビルド時に埋め込み。`make manufacturers` で再生成でき、CI（`generated.yaml`）が月次で更新 PR を作成
+- [メーカーコード一覧](https://echonet.jp/wp/wp-content/uploads/pdf/General/Echonet/ManufacturerCode/list_code.xlsx) — EPC `8A` の解決と `search_manufacturer` 用。`echonet/spec/manufacturers/codes.json` に収録し、ビルド時に埋め込み。`make manufacturers` で再生成でき、CI（`generated.yaml`）が月次で更新 PR を作成
 
 仕様は [echonet.jp の仕様総合ページ](https://echonet.jp/spec_g/) から辿れます。
 
