@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -61,8 +62,13 @@ func TestSkillsOverMCP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("skills/list error = %v", err)
 	}
-	if len(list.Skills) != 1 || list.Skills[0].URI != "skill://smartmeter-dashboard/SKILL.md" {
-		t.Fatalf("skills/list = %+v, want only skill://smartmeter-dashboard/SKILL.md", list.Skills)
+	wantURIs := []string{"skill://lan-device-list/SKILL.md", "skill://smartmeter-dashboard/SKILL.md"}
+	var gotURIs []string
+	for _, skill := range list.Skills {
+		gotURIs = append(gotURIs, skill.URI)
+	}
+	if !slices.Equal(gotURIs, wantURIs) {
+		t.Fatalf("skills/list URIs = %v, want %v", gotURIs, wantURIs)
 	}
 	if list.ResultType != resultTypeComplete {
 		t.Errorf("skills/list resultType = %q, want %q", list.ResultType, resultTypeComplete)
