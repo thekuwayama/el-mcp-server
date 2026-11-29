@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	mcpskills "github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -28,10 +29,7 @@ func newSkillsClientSession(t *testing.T) *mcp.ClientSession {
 	t.Cleanup(func() { _ = ss.Close() })
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.0"}, nil)
-	if err := mcp.AddSendingCustomMethod[*ListSkillsParams, *ListSkillsResult](client, "skills/list"); err != nil {
-		t.Fatal(err)
-	}
-	if err := mcp.AddSendingCustomMethod[*GetSkillParams, *GetSkillResult](client, "skills/get"); err != nil {
+	if err := mcpskills.AddMethods(client); err != nil {
 		t.Fatal(err)
 	}
 	cs, err := client.Connect(ctx, clientTransport, nil)
@@ -57,28 +55,23 @@ func TestSkillsOverMCP(t *testing.T) {
 		t.Error("capabilities do not advertise resources, which the Skills extension requires")
 	}
 
-	list, err := mcp.CallCustomMethod[*ListSkillsParams, *ListSkillsResult](ctx, cs, "skills/list", &ListSkillsParams{})
+	list, err := mcpskills.ListPage(ctx, cs, nil, nil)
 	if err != nil {
 		t.Fatalf("skills/list error = %v", err)
 	}
 	if len(list.Skills) != 1 || list.Skills[0].URI != "skill://smartmeter-dashboard/SKILL.md" {
 		t.Fatalf("skills/list = %+v, want only skill://smartmeter-dashboard/SKILL.md", list.Skills)
 	}
-	if list.ResultType != resultTypeComplete {
-		t.Errorf("skills/list resultType = %q, want %q", list.ResultType, resultTypeComplete)
-	}
-	if list.Cacheable != skillsCacheable {
-		t.Errorf("skills/list cache-control = %+v, want %+v", list.Cacheable, skillsCacheable)
-	}
 
 	for _, skill := range list.Skills {
-		if skill.Frontmatter["name"] == "" || skill.Frontmatter["description"] == "" {
+		if skill.Frontmatter.Name() == "" || skill.Frontmatter.Description() == "" {
 			t.Errorf("%s: frontmatter = %v, want name and description", skill.URI, skill.Frontmatter)
 		}
-		if len(skill.Resources) == 0 || skill.Resources[0].URI != skill.URI {
-			t.Errorf("%s: manifest must list SKILL.md first, got %+v", skill.URI, skill.Resources)
+		resources, ok := skill.Resources.List()
+		if !ok || len(resources) == 0 || resources[0].URI != skill.URI {
+			t.Errorf("%s: manifest must be static and list SKILL.md first, got %+v", skill.URI, resources)
 		}
-		for _, r := range skill.Resources {
+		for _, r := range resources {
 			rr, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: r.URI})
 			if err != nil {
 				t.Errorf("ReadResource(%s) error = %v", r.URI, err)
@@ -93,7 +86,7 @@ func TestSkillsOverMCP(t *testing.T) {
 			if got := "sha256:" + hex.EncodeToString(sum[:]); got != r.Digest {
 				t.Errorf("%s: served digest %s, manifest %s", r.URI, got, r.Digest)
 			}
-			if len(body) != r.Size {
+			if int64(len(body)) != r.Size {
 				t.Errorf("%s: served %d bytes, manifest %d", r.URI, len(body), r.Size)
 			}
 			if rr.Contents[0].MIMEType != "text/markdown" {
@@ -101,24 +94,23 @@ func TestSkillsOverMCP(t *testing.T) {
 			}
 		}
 
-		got, err := mcp.CallCustomMethod[*GetSkillParams, *GetSkillResult](ctx, cs, "skills/get", &GetSkillParams{URI: skill.URI})
+		got, err := mcpskills.Get(ctx, cs, &mcpskills.GetSkillParams{URI: skill.URI})
 		if err != nil {
 			t.Errorf("skills/get(%s) error = %v", skill.URI, err)
 			continue
 		}
-		if got.Skill == nil || got.Skill.URI != skill.URI || len(got.Skill.Resources) != len(skill.Resources) {
+		if got.Skill == nil || got.Skill.URI != skill.URI {
 			t.Errorf("skills/get(%s) = %+v, want the skills/list entry", skill.URI, got.Skill)
+			continue
 		}
-		if got.ResultType != resultTypeComplete {
-			t.Errorf("skills/get(%s) resultType = %q, want %q", skill.URI, got.ResultType, resultTypeComplete)
-		}
-		if got.Cacheable != skillsCacheable {
-			t.Errorf("skills/get(%s) cache-control = %+v, want %+v", skill.URI, got.Cacheable, skillsCacheable)
+		if gotResources, _ := got.Skill.Resources.List(); len(gotResources) != len(resources) {
+			t.Errorf("skills/get(%s) manifest = %+v, want the skills/list manifest", skill.URI, gotResources)
 		}
 	}
 
 	for _, uri := range []string{"skill://unknown/SKILL.md", "skill://smartmeter-dashboard/references/troubleshooting.md", ""} {
-		_, err := mcp.CallCustomMethod[*GetSkillParams, *GetSkillResult](ctx, cs, "skills/get", &GetSkillParams{URI: uri})
+		// Bypass mcpskills.Get, which rejects these URIs before sending them.
+		_, err := mcp.CallCustomMethod[*mcpskills.GetSkillParams, *mcpskills.GetSkillResult](ctx, cs, mcpskills.MethodGet, &mcpskills.GetSkillParams{URI: uri})
 		var rpcErr *jsonrpc.Error
 		if !errors.As(err, &rpcErr) || rpcErr.Code != jsonrpc.CodeInvalidParams {
 			t.Errorf("skills/get(%q) error = %v, want code %d", uri, err, jsonrpc.CodeInvalidParams)
@@ -144,7 +136,8 @@ func TestSkillReferences(t *testing.T) {
 	toolRef := regexp.MustCompile("`([a-z]+(?:_[a-z]+)+)`")
 	for _, skill := range publishedSkills.skills {
 		inManifest := map[string]bool{}
-		for _, r := range skill.Resources {
+		resources, _ := skill.Resources.List()
+		for _, r := range resources {
 			inManifest[r.URI] = true
 		}
 		root := strings.TrimSuffix(skill.URI, "SKILL.md")
