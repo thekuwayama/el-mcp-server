@@ -4,7 +4,7 @@
 [![ECHONET Lite MRA](https://img.shields.io/badge/ECHONET_Lite_MRA-v1.4.0-blue)](https://echonet.jp/spec_mra_rr3/)
 [![license](https://img.shields.io/badge/license-MIT-brightgreen.svg)](LICENSE.txt)
 
-ECHONET Lite の情報を AI から利用可能にする MCP (Model Context Protocol) サーバーです。Go で実装しています。
+ECHONET Lite の仕様データと LAN 上の機器を、MCP (Model Context Protocol) サーバーです。Go で実装しています。
 
 ## 提供する MCP ツール
 
@@ -53,7 +53,7 @@ ECHONET Lite Appendix の公式機械可読版 [MRA (Machine Readable Appendix)]
 |---|---|
 | `discover_devices` | マルチキャスト（224.0.23.0）で LAN 内の機器を探索 |
 | `get_property` | 指定機器の EPC プロパティ値を Get で取得。EPC `8A`（メーカーコード）は `manufacturer_name` フィールドも自動付与 |
-| `set_property` | 指定機器の EPC プロパティ値を SetC（応答あり）で書き込み。**機器の実際の状態を変更します**（`ReadOnlyHint: false` / `DestructiveHint: true`）。書き込み可否・EDT の形式は事前に `get_epc_detail` で確認してください |
+| `set_property` | 指定機器の EPC プロパティ値を SetC（応答あり）で書き込み。**機器の実際の状態を変更します**（`ReadOnlyHint: false` / `DestructiveHint: true`） |
 
 ### 製品検索（HTTP）
 
@@ -67,21 +67,21 @@ ECHONET Lite Appendix の公式機械可読版 [MRA (Machine Readable Appendix)]
 
 | ツール | 概要 |
 |---|---|
-| `render_battery_ui` | 蓄電池(EOJ `027Dxx`)の稼働状態・運転モード・蓄電残量・充放電電力を表示。稼働状態と運転モードを操作可能 |
-| `render_solar_ui` | 住宅用太陽光発電(EOJ `0279xx`)の稼働状態・瞬時発電電力・積算発電/売電電力量・系統連系状態・出力抑制状態を表示。読み取り専用 |
-| `render_v2h_ui` | V2H(EOJ `027Exx`)の稼働状態・運転モード・車載電池残容量・充放電電力・積算充放電電力量・車両接続状態を表示。稼働状態と運転モードを操作可能 |
-| `render_aircon_ui` | 家庭用エアコン(EOJ `0130xx`)の稼働状態・運転モード・設定温度・室内温度・風量を表示。稼働状態・運転モード・設定温度・風量を操作可能 |
-| `render_smartmeter_ui` | 低圧スマート電力量メータ(EOJ `0288xx`)の稼働状態・瞬時電力・瞬時電流・積算電力量と、`date`(JST 基準、省略時は今日)で指定した日の 30 分毎の買電/売電電力量をグラフ/表で表示。前日/翌日へ移動可能。履歴の取得時に積算履歴収集日(EPC `E5`)を書き換え、取得後に元の値へ戻す（`ReadOnlyHint: false` / `DestructiveHint: false`） |
+| `render_battery_ui` | 蓄電池（EOJ `027DXX`）の稼働状態・運転モード・蓄電残量・充放電電力を表示。稼働状態と運転モードを操作可能 |
+| `render_solar_ui` | 住宅用太陽光発電（EOJ `0279XX`）の稼働状態・瞬時発電電力・積算発電/売電電力量・系統連系状態・出力抑制状態を表示。読み取り専用 |
+| `render_v2h_ui` | 電気自動車充放電器（V2H、EOJ `027EXX`）の稼働状態・運転モード・車載電池残容量・充放電電力・積算充放電電力量・車両接続状態を表示。稼働状態と運転モードを操作可能 |
+| `render_aircon_ui` | 家庭用エアコン（EOJ `0130XX`）の稼働状態・運転モード・設定温度・室内温度・風量を表示。稼働状態・運転モード・設定温度・風量を操作可能 |
+| `render_smartmeter_ui` | 低圧スマート電力量メータ（EOJ `0288XX`）の稼働状態・瞬時電力・瞬時電流・積算電力量と、`date`(JST 基準、省略時は今日)で指定した日の 30 分毎の買電/売電電力量をグラフ/表で表示。前日/翌日へ移動可能。履歴の取得時に積算履歴収集日(EPC `E5`)を書き換え、取得後に元の値へ戻す（`ReadOnlyHint: false` / `DestructiveHint: false`） |
 
 MCP Apps 未対応のクライアント（Claude Code CLI など）では、通常のツール同様に JSON がそのまま返ります。
 
 ## アーキテクチャ
 
-4 種のツール群はデータの取得方法が異なります。
+4 系統のツール群は、データの取得方法がそれぞれ異なります。
 
 ### 仕様検索（静的データ）
 
-MRA JSON はビルド時にバイナリへ埋め込まれます。ツール呼び出し時の外部通信はなく、プロセス内で完結します。
+MRA JSON とメーカーコード一覧は、ビルド時にバイナリへ埋め込まれます。ツール呼び出し時の外部通信はなく、プロセス内で完結します。
 
 ```mermaid
 sequenceDiagram
@@ -90,9 +90,9 @@ sequenceDiagram
 
     Note over AI,S: MCP プロトコル (stdio / HTTP)
 
-    AI->>+S: tools/call search_device_class / list_epc / get_epc_detail
-    Note over S: 埋め込み MRA JSON を検索<br/>（外部通信なし）
-    S-->>-AI: 機器クラス / EPC 定義
+    AI->>+S: tools/call search_device_class / list_epc / get_epc_detail / search_manufacturer
+    Note over S: 埋め込み MRA JSON・メーカーコード一覧を検索<br/>（外部通信なし）
+    S-->>-AI: 機器クラス / EPC 定義 / メーカー
 ```
 
 ### ECHONET Lite 機器通信（UDP / LAN）
@@ -125,9 +125,9 @@ sequenceDiagram
 
 `discover_devices` / `get_property` / `set_property` が通信できるのは、el-mcp-server を起動したマシンが属する LAN 上の機器のみです。
 
-ECHONET Lite 機器は要求の送信元ポートにかかわらず UDP ポート 3610 へ応答を返すため、el-mcp-server は `discover_devices` だけでなく `get_property` / `set_property` / `render_*_ui` でも、ツール呼び出しのたびに UDP ポート 3610 を bind します（`SO_REUSEADDR` / `SO_REUSEPORT` は設定しません）。そのため、同一ホスト上で ECHONET Lite エミュレータなど UDP ポート 3610 を使うプロセスが動いていると、これらのツールはすべて `bind: address already in use` で失敗します。エミュレータと併用する場合は、エミュレータを別のホスト（同一 LAN 上の別マシンや、LAN 上に独自の IP アドレスを持つ VM など）で動かしてください。
+ECHONET Lite 機器は要求の送信元ポートにかかわらず UDP ポート 3610 へ応答を返すため、el-mcp-server は `discover_devices` だけでなく `get_property` / `set_property` / `render_*_ui` でも、ツール呼び出しのたびに UDP ポート 3610 を bind します（`SO_REUSEADDR` / `SO_REUSEPORT` は設定しません）。
 
-`set_property` は SetC のみに対応しています（応答を待たずに成否が確認できない SetI は未対応）。EPC が書き込み不可、または EDT の形式が不正な場合、機器は `SetC_SNA` を返し、ツールはエラーとして報告します。
+EPC が書き込み不可、または EDT の形式が不正な場合、機器は `SetC_SNA` を返し、`set_property` はエラーとして報告します。
 
 ### 製品検索（HTTP）
 
@@ -150,13 +150,15 @@ sequenceDiagram
 
 ### UI 表示（MCP Apps）
 
-`render_*_ui` は内部で ECHONET Lite 機器通信（UDP）を行い、取得結果を通常の `CallToolResult` として返します。MCP Apps 対応クライアントはツール定義の `_meta.ui.resourceUri` を見て、埋め込み (`//go:embed`) 済みの HTML（`tools/ui/templates/*.html`。ホストとの通信やサイズ通知を担う共通スクリプト `tools/ui/templates/common.js` は起動時に各 HTML へインラインで差し込みます）をダッシュボードとして描画します。返す JSON（`structuredContent`）の命名規則は各ツールで揃えています（snake_case、単位サフィックス `_w` / `_percent` / `_kwh`）。
+`render_*_ui` は内部で ECHONET Lite 機器通信（UDP）を行い、取得結果を通常の `CallToolResult` として返します。MCP Apps 対応クライアントは、ツール定義の `_meta.ui.resourceUri` が指す HTML を取得し、ダッシュボードとして描画します。この HTML は `tools/ui/templates/` に置き、ビルド時に埋め込みます。全 HTML が使う共通スクリプトは、起動時に各 HTML へインラインで差し込みます。
+
+`structuredContent` として返す JSON の命名規則は、全ツールで揃えています（snake_case、単位サフィックス `_w` / `_percent` / `_kwh`）。
 
 ```mermaid
 sequenceDiagram
     participant AI as AI (MCP Apps クライアント)
     participant S as el-mcp-server
-    participant D as 蓄電池<br/>(同一 LAN, EOJ 027Dxx)
+    participant D as 蓄電池<br/>(同一 LAN, EOJ 027DXX)
 
     Note over AI,S: MCP プロトコル (stdio / HTTP)
 
@@ -253,7 +255,7 @@ el-mcp-server -transport http
 ## 制限事項
 
 - 認証機構を実装していません。[MCP の Authorization 仕様](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)では、認証をサポートする場合、HTTP ベーストランスポートの実装は OAuth 2.1 ベースの同仕様に準拠すべき（SHOULD）とされていますが、本サーバーは未対応です。HTTP モードは信頼できるネットワーク内でのみ使用してください。なお、ブラウザ上の Web ページからのクロスオリジンリクエスト（`Origin` / `Sec-Fetch-Site` で判定）は 403 で拒否します
-- 機器への書き込みは `set_property`（SetC）のみ対応しています。SetI（応答なしの書き込み）は未実装です
-- `set_property` は機器の実際の状態（運転モード・温度設定など）を変更します。呼び出し前に対象 EPC が書き込み可能か、EDT が正しい形式かを `get_epc_detail` で確認してください
+- 機器への書き込みは SetC のみに対応しています。応答のない SetI では書き込みの成否を確認できないため、実装していません
+- `set_property` は機器の実際の状態（運転モード・温度設定など）を変更します。呼び出し前に、対象 EPC が書き込み可能か、EDT が正しい形式かを `get_epc_detail` で確認してください
 - `search_certified_products` の `maker` / `category` / `keyword` はすべて echonet.jp 側の検索フォームで絞り込みます。`maker` は echonet.jp 上の日本語表記（例: `パナソニック`）に部分一致するため、英語表記（例: `Panasonic`）では見つかりません。`category` は echonet.jp の機種カテゴリ名（例: `家庭用エアコン`）で指定します。指定時は検索ページからカテゴリ一覧を取得して対応する値に変換します。`limit` の上限は 100 件です
 - `discover_devices` / `get_property` / `set_property` は IPv4（UDP4ソケット）のみに対応しています。IPv6 の ECHONET Lite 機器（マルチキャストアドレス `FF02::1`）は探索・操作できません
