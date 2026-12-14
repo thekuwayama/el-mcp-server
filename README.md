@@ -12,7 +12,7 @@ An MCP (Model Context Protocol) server for ECHONET Lite specification data and d
 
 ## MCP Tools
 
-The tools fall into four groups. All tools are read-only (`ReadOnlyHint: true`) except `set_property` and `render_smartmeter_ui`, which write to devices:
+All tools are read-only (`ReadOnlyHint: true`) except `set_property` and `render_smartmeter_ui`, which write to devices. The tools fall into four groups:
 
 - **Specification search** — searches the embedded (`//go:embed`) MRA JSON and manufacturer code list in-process (no external communication)
 - **Device communication** — queries ECHONET Lite devices on the LAN over UDP
@@ -21,7 +21,7 @@ The tools fall into four groups. All tools are read-only (`ReadOnlyHint: true`) 
 
 ### Specification Search (Static Data)
 
-Searches the embedded JSON data of the [MRA (Machine Readable Appendix)](https://echonet.jp/spec_mra_rr3/), the official machine-readable version of the ECHONET Lite Appendix, and the [manufacturer code list](#data-sources).
+Searches the embedded JSON data of the [MRA (Machine Readable Appendix)](https://echonet.jp/spec_mra_rr3/) — the official machine-readable version of the ECHONET Lite Appendix — and the [manufacturer code list](#data-sources).
 
 | Tool | Description |
 |---|---|
@@ -77,7 +77,7 @@ Fetches the state of a device and, in clients that support [MCP Apps](https://mo
 | `render_aircon_ui` | Shows the operation status, operation mode, set temperature, room temperature, and air flow rate of a home air conditioner (EOJ `0130XX`). The operation status, operation mode, set temperature, and air flow rate can be controlled |
 | `render_smartmeter_ui` | Shows the operation status, instantaneous electric power, instantaneous currents, and cumulative amount of electric energy of a low-voltage smart electric energy meter (EOJ `0288XX`), along with a chart/table of the electric energy bought/sold every 30 minutes on the day given by `date` (JST, defaults to today). You can move to the previous/next day. Fetching the history rewrites the day for which the historical data of measured cumulative amounts of electric energy is to be retrieved (EPC `E5`) and restores the original value afterwards (`ReadOnlyHint: false` / `DestructiveHint: false`) |
 
-In clients that do not support MCP Apps (such as the Claude Code CLI), the JSON is returned as is, just like any other tool.
+In clients that do not support MCP Apps (such as the Claude Code CLI), the JSON is returned as is, just as with any other tool.
 
 ## Architecture
 
@@ -156,7 +156,7 @@ sequenceDiagram
 
 `render_*_ui` performs ECHONET Lite device communication (UDP) internally and returns the result as an ordinary `CallToolResult`. An MCP Apps-capable client fetches the HTML pointed to by `_meta.ui.resourceUri` in the tool definition and renders it as a dashboard. The HTML lives in `tools/ui/templates/` and is embedded at build time. The common script shared by all the HTML files is inlined into each of them at startup.
 
-The JSON returned as `structuredContent` follows the same naming convention across all tools (snake_case, with the unit suffixes `_w` / `_percent` / `_kwh`).
+The JSON returned as `structuredContent` follows the same naming convention across all tools (snake_case, with the unit suffixes `_w` / `_a` / `_percent` / `_kwh`; temperatures have no unit suffix).
 
 ```mermaid
 sequenceDiagram
@@ -169,8 +169,8 @@ sequenceDiagram
     AI->>+S: tools/call render_battery_ui (ip, eoj)
     S->>+D: UDP unicast <ip>:3610<br/>Get (operation status, operation mode, remaining stored electricity, instantaneous charging/discharging electric energy)
     D-->>-S: Get_Res (property value EDT)
-    S-->>-AI: CallToolResult (JSON) + _meta.ui.resourceUri
-    Note over AI: Fetch the HTML with resources/read ui://el-mcp-server/battery<br/>and render the dashboard
+    S-->>-AI: CallToolResult (JSON)
+    Note over AI: Fetch the HTML pointed to by _meta.ui.resourceUri in the tool definition<br/>with resources/read ui://el-mcp-server/battery and render the dashboard
 
     Note over AI: The user toggles the operation status or<br/>changes the operation mode on the dashboard
     AI->>+S: tools/call set_property (ip, eoj, epc, edt)
@@ -182,11 +182,11 @@ sequenceDiagram
     S-->>-AI: CallToolResult (JSON)<br/>Re-render the dashboard with the latest state
 ```
 
-The dashboard can send `tools/call` directly to the host through the MCP Apps postMessage bridge, so its controls update the screen by calling `set_property` → `render_*_ui` (re-fetch) without going through the AI. The previous/next day buttons of the smart meter call `render_smartmeter_ui` in the same way.
+The dashboard can send `tools/call` directly to the host through the MCP Apps postMessage bridge, so its controls update the screen by calling `set_property` → `render_*_ui` (re-fetch) without going through the AI. The previous/next day buttons on the smart meter dashboard call `render_smartmeter_ui` in the same way.
 
 ## Installation
 
-Go 1.26 or later is required.
+Go 1.27.4 or later is required.
 
 ```bash
 go install github.com/thekuwayama/el-mcp-server@latest
@@ -200,7 +200,7 @@ The binary is placed at `$(go env GOPATH)/bin/el-mcp-server`. To update, run the
 claude mcp add -s user el-mcp-server -- "$(go env GOPATH)/bin/el-mcp-server"
 ```
 
-- `-s user` is the user scope, which makes the server available no matter which directory you start Claude Code in. If omitted, the server is registered in the local scope, which is limited to the directory where you ran the command
+- `-s user` is the user scope, which makes the server available no matter which directory you start Claude Code in. If you omit it, the server is registered in the local scope, which is limited to the directory where you ran the command
 - You can check the registration and connection status with `claude mcp get el-mcp-server`
 
 ### Claude Desktop
@@ -215,7 +215,7 @@ Download the `.mcpb` for your environment from [Releases](https://github.com/the
 - On Windows, device discovery and communication use UDP port 3610, so you need to allow the communication in Windows Defender Firewall on first launch. Note that testing on Windows has been limited
 - `.mcpb` is the [MCP Bundle](https://github.com/anthropics/mcpb) format, so the same steps work for any other client that supports `.mcpb`
 
-Once registered, the tools are called when you ask Claude things like "Find the ECHONET Lite devices on my LAN", "List the EPCs of the smart meter", "Show the UI for the storage battery at 192.168.1.50", "Show the UI for the solar power generation at 192.168.1.60", "Show the UI for the V2H at 192.168.1.70", or "Set the operation mode of the air conditioner at 192.168.1.100 to cooling".
+Once the server is registered, the tools are called when you ask Claude things like "Find the ECHONET Lite devices on my LAN", "List the EPCs of the smart meter", "Show the UI for the storage battery at 192.168.1.50", "Show the UI for the solar power system at 192.168.1.60", "Show the UI for the V2H at 192.168.1.70", or "Set the operation mode of the air conditioner at 192.168.1.100 to cooling".
 
 ### For Developers (Building from Source)
 
@@ -248,9 +248,9 @@ el-mcp-server -transport http
 - [ECHONET Lite Specification Ver.1.14](https://echonet.jp/spec_v114_lite/) — frame structure and UDP communication specification
 - [MRA (Machine Readable Appendix) v1.4.0](https://echonet.jp/spec_mra_rr3/) — device class and EPC definitions. The official JSON version of Appendix Release R is stored in `echonet/spec/mra/` and embedded at build time
 - [ECHONET Lite certified product search](https://echonet.jp/product/echonet-lite/) — fetched at runtime by `search_certified_products`
-- [Manufacturer code list](https://echonet.jp/wp/wp-content/uploads/pdf/General/Echonet/ManufacturerCode/list_code.xlsx) — used to resolve EPC `8A` and by `search_manufacturer`. Stored in `echonet/spec/manufacturers/codes.json` and embedded at build time. It can be regenerated with `make manufacturers`, and CI (`generated.yaml`) opens an update PR monthly
+- [Manufacturer code list](https://echonet.jp/wp/wp-content/uploads/pdf/General/Echonet/ManufacturerCode/list_code.xlsx) — used by `search_manufacturer` and for resolving EPC `8A`. Stored in `echonet/spec/manufacturers/codes.json` and embedded at build time. It can be regenerated with `make manufacturers`, and CI (`generated.yaml`) opens an update PR monthly
 
-The specifications can be found from the [specifications page on echonet.jp](https://echonet.jp/spec_g/).
+The specifications can be found on the [specifications page on echonet.jp](https://echonet.jp/spec_g/).
 
 ## Updating the MRA Data
 
@@ -258,8 +258,8 @@ For how to replace the JSON in `echonet/spec/mra/` with the latest MRA (Machine 
 
 ## Limitations
 
-- No authentication mechanism is implemented. The [MCP Authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) states that implementations using an HTTP-based transport SHOULD conform to that OAuth 2.1-based specification when supporting authorization, but this server does not support it. Use HTTP mode only within a trusted network. Cross-origin requests from web pages in a browser (detected via `Origin` / `Sec-Fetch-Site`) are rejected with 403
-- Only SetC is supported for writing to devices. SetI, which has no response, is not implemented because the success or failure of a write cannot be confirmed
+- No authentication mechanism is implemented. The [MCP Authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization), which is based on OAuth 2.1, states that implementations using an HTTP-based transport SHOULD conform to it when supporting authorization, but this server does not implement it. Use HTTP mode only within a trusted network. Cross-origin requests from web pages in a browser (detected via `Origin` / `Sec-Fetch-Site`) are rejected with 403
+- Only SetC is supported for writing to devices. SetI, which requires no response, is not implemented because a successful write cannot be confirmed
 - `set_property` changes the actual state of a device (operation mode, temperature setting, etc.). Before calling it, check with `get_epc_detail` that the target EPC is writable and that the EDT is in the correct format
-- The `maker` / `category` / `keyword` parameters of `search_certified_products` all filter through the search form on echonet.jp. `maker` is a partial match against the Japanese name used on echonet.jp (e.g. `パナソニック`), so the English name (e.g. `Panasonic`) will not match. `category` takes a device category name as used on echonet.jp (e.g. `家庭用エアコン`). When it is given, the category list is fetched from the search page and the name is converted to the corresponding value. The maximum `limit` is 100
+- The `maker` / `category` / `keyword` parameters of `search_certified_products` are all applied as filters in the search form on echonet.jp. `maker` is a partial match against the Japanese name used on echonet.jp (e.g. `パナソニック`), so the English name (e.g. `Panasonic`) will not match. `category` takes a device category name as used on echonet.jp (e.g. `家庭用エアコン`). When it is given, the category list is fetched from the search page and the name is converted to the corresponding value. The maximum `limit` is 100
 - `discover_devices` / `get_property` / `set_property` support IPv4 only (UDP4 sockets). IPv6 ECHONET Lite devices (multicast address `FF02::1`) cannot be discovered or controlled

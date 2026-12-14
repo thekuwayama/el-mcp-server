@@ -6,7 +6,7 @@
 [![ECHONET Lite MRA](https://img.shields.io/badge/ECHONET_Lite_MRA-v1.4.0-blue)](https://echonet.jp/spec_mra_rr3/)
 [![license](https://img.shields.io/badge/license-MIT-brightgreen.svg)](LICENSE.txt)
 
-ECHONET Lite の仕様データと LAN 上の機器を、MCP (Model Context Protocol) サーバーです。Go で実装しています。
+ECHONET Lite の仕様データと LAN 上の機器を AI から利用可能にする MCP (Model Context Protocol) サーバーです。Go で実装しています。
 
 ## 提供する MCP ツール
 
@@ -154,7 +154,7 @@ sequenceDiagram
 
 `render_*_ui` は内部で ECHONET Lite 機器通信（UDP）を行い、取得結果を通常の `CallToolResult` として返します。MCP Apps 対応クライアントは、ツール定義の `_meta.ui.resourceUri` が指す HTML を取得し、ダッシュボードとして描画します。この HTML は `tools/ui/templates/` に置き、ビルド時に埋め込みます。全 HTML が使う共通スクリプトは、起動時に各 HTML へインラインで差し込みます。
 
-`structuredContent` として返す JSON の命名規則は、全ツールで揃えています（snake_case、単位サフィックス `_w` / `_percent` / `_kwh`）。
+`structuredContent` として返す JSON の命名規則は、全ツールで揃えています（snake_case、単位サフィックス `_w` / `_a` / `_percent` / `_kwh`。温度は単位サフィックスなし）。
 
 ```mermaid
 sequenceDiagram
@@ -167,8 +167,8 @@ sequenceDiagram
     AI->>+S: tools/call render_battery_ui (ip, eoj)
     S->>+D: UDP ユニキャスト <ip>:3610<br/>Get (稼働状態・運転モード・蓄電残量・充放電電力)
     D-->>-S: Get_Res (プロパティ値 EDT)
-    S-->>-AI: CallToolResult (JSON) + _meta.ui.resourceUri
-    Note over AI: resources/read ui://el-mcp-server/battery<br/>で HTML を取得しダッシュボード描画
+    S-->>-AI: CallToolResult (JSON)
+    Note over AI: ツール定義の _meta.ui.resourceUri が指す HTML を<br/>resources/read ui://el-mcp-server/battery で取得しダッシュボード描画
 
     Note over AI: ユーザーがダッシュボード上で<br/>稼働状態トグル / 運転モードを操作
     AI->>+S: tools/call set_property (ip, eoj, epc, edt)
@@ -184,7 +184,7 @@ sequenceDiagram
 
 ## インストール
 
-Go 1.26 以上が必要です。
+Go 1.27.4 以上が必要です。
 
 ```bash
 go install github.com/thekuwayama/el-mcp-server@latest
@@ -256,8 +256,8 @@ el-mcp-server -transport http
 
 ## 制限事項
 
-- 認証機構を実装していません。[MCP の Authorization 仕様](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)では、認証をサポートする場合、HTTP ベーストランスポートの実装は OAuth 2.1 ベースの同仕様に準拠すべき（SHOULD）とされていますが、本サーバーは未対応です。HTTP モードは信頼できるネットワーク内でのみ使用してください。なお、ブラウザ上の Web ページからのクロスオリジンリクエスト（`Origin` / `Sec-Fetch-Site` で判定）は 403 で拒否します
-- 機器への書き込みは SetC のみに対応しています。応答のない SetI では書き込みの成否を確認できないため、実装していません
+- 認証機構を実装していません。[MCP の Authorization 仕様](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)では、認可をサポートする場合、HTTP ベーストランスポートの実装は OAuth 2.1 ベースの同仕様に準拠すべき（SHOULD）とされていますが、本サーバーは未対応です。HTTP モードは信頼できるネットワーク内でのみ使用してください。なお、ブラウザ上の Web ページからのクロスオリジンリクエスト（`Origin` / `Sec-Fetch-Site` で判定）は 403 で拒否します
+- 機器への書き込みは SetC のみに対応しています。応答不要の SetI では書き込みの成功を確認できないため、実装していません
 - `set_property` は機器の実際の状態（運転モード・温度設定など）を変更します。呼び出し前に、対象 EPC が書き込み可能か、EDT が正しい形式かを `get_epc_detail` で確認してください
 - `search_certified_products` の `maker` / `category` / `keyword` はすべて echonet.jp 側の検索フォームで絞り込みます。`maker` は echonet.jp 上の日本語表記（例: `パナソニック`）に部分一致するため、英語表記（例: `Panasonic`）では見つかりません。`category` は echonet.jp の機種カテゴリ名（例: `家庭用エアコン`）で指定します。指定時は検索ページからカテゴリ一覧を取得して対応する値に変換します。`limit` の上限は 100 件です
 - `discover_devices` / `get_property` / `set_property` は IPv4（UDP4ソケット）のみに対応しています。IPv6 の ECHONET Lite 機器（マルチキャストアドレス `FF02::1`）は探索・操作できません
