@@ -4,191 +4,191 @@
 [![ECHONET Lite MRA](https://img.shields.io/badge/ECHONET_Lite_MRA-v1.4.0-blue)](https://echonet.jp/spec_mra_rr3/)
 [![license](https://img.shields.io/badge/license-MIT-brightgreen.svg)](LICENSE.txt)
 
-ECHONET Lite の仕様データと LAN 上の機器を、MCP (Model Context Protocol) サーバーです。Go で実装しています。
+An MCP (Model Context Protocol) server for ECHONET Lite specification data and devices on the LAN. Implemented in Go.
 
-## 提供する MCP ツール
+## MCP Tools
 
-4 系統のツール群があります。機器へ書き込む `set_property` と `render_smartmeter_ui` を除くすべてのツールは読み取り専用（`ReadOnlyHint: true`）です:
+The tools fall into four groups. All tools are read-only (`ReadOnlyHint: true`) except `set_property` and `render_smartmeter_ui`, which write to devices:
 
-- **仕様検索** — 埋め込み (`//go:embed`) MRA JSON・メーカーコード一覧をプロセス内で検索 (外部通信なし)
-- **機器通信** — LAN 上の ECHONET Lite 機器へ UDP で問い合わせ
-- **製品検索** — echonet.jp へ HTTP でリクエスト
-- **UI 表示** — 機器通信結果を MCP Apps 対応クライアントでダッシュボード表示
+- **Specification search** — searches the embedded (`//go:embed`) MRA JSON and manufacturer code list in-process (no external communication)
+- **Device communication** — queries ECHONET Lite devices on the LAN over UDP
+- **Product search** — sends HTTP requests to echonet.jp
+- **UI rendering** — shows device communication results as a dashboard in MCP Apps-capable clients
 
-### 仕様検索（静的データ）
+### Specification Search (Static Data)
 
-ECHONET Lite Appendix の公式機械可読版 [MRA (Machine Readable Appendix)](https://echonet.jp/spec_mra_rr3/) の JSON データと、[メーカーコード一覧](#データソース)を埋め込んで検索します。
+Searches the embedded JSON data of the [MRA (Machine Readable Appendix)](https://echonet.jp/spec_mra_rr3/), the official machine-readable version of the ECHONET Lite Appendix, and the [manufacturer code list](#data-sources).
 
-| ツール | 概要 |
+| Tool | Description |
 |---|---|
-| `search_device_class` | 名前・キーワード・EOJ コードで機器クラスを検索 |
-| `list_epc` | 機器クラスの EPC（プロパティコード）一覧を取得 |
-| `get_epc_detail` | 特定 EPC の詳細（データ型・単位・アクセス規則）を取得 |
-| `search_manufacturer` | メーカー名の部分一致・メーカーコードでメーカーを検索 |
+| `search_device_class` | Search device classes by name, keyword, or EOJ code |
+| `list_epc` | List the EPCs (property codes) of a device class |
+| `get_epc_detail` | Get the details of a specific EPC (data type, unit, access rules) |
+| `search_manufacturer` | Search manufacturers by partial name match or manufacturer code |
 
-収録機器クラス（全 16 クラス）:
+Supported device classes (16 in total):
 
-- ノードプロファイル (`0EF0XX`)
-- 温度センサ (`0011XX`)
-- 湿度センサ (`0012XX`)
-- CO2 センサ (`001BXX`)
-- 家庭用エアコン (`0130XX`)
-- 電気温水器 (`026BXX`)
-- 瞬間式給湯器 (`0272XX`)
-- 住宅用太陽光発電 (`0279XX`)
-- 床暖房 (`027BXX`)
-- 燃料電池 (`027CXX`)
-- 蓄電池 (`027DXX`)
-- 電気自動車充放電器 (`027EXX`)
-- 分電盤メータリング (`0287XX`)
-- 低圧スマート電力量メータ (`0288XX`)
-- 一般照明 (`0290XX`)
-- 電気自動車充電器 (`02A1XX`)
+- Node profile (`0EF0XX`)
+- Temperature sensor (`0011XX`)
+- Humidity sensor (`0012XX`)
+- CO2 sensor (`001BXX`)
+- Home air conditioner (`0130XX`)
+- Electric water heater (`026BXX`)
+- Instantaneous water heater (`0272XX`)
+- Household solar power generation (`0279XX`)
+- Floor heater (`027BXX`)
+- Fuel cell (`027CXX`)
+- Storage battery (`027DXX`)
+- EV charger and discharger (`027EXX`)
+- Power distribution board metering (`0287XX`)
+- Low-voltage smart electric energy meter (`0288XX`)
+- General lighting (`0290XX`)
+- EV Charger (`02A1XX`)
 
-### ECHONET Lite 機器通信（UDP / LAN）
+### ECHONET Lite Device Communication (UDP / LAN)
 
-同一 LAN 上の ECHONET Lite 機器と UDP（ポート 3610）で通信します。
+Communicates with ECHONET Lite devices on the same LAN over UDP (port 3610).
 
-| ツール | 概要 |
+| Tool | Description |
 |---|---|
-| `discover_devices` | マルチキャスト（224.0.23.0）で LAN 内の機器を探索 |
-| `get_property` | 指定機器の EPC プロパティ値を Get で取得。EPC `8A`（メーカーコード）は `manufacturer_name` フィールドも自動付与 |
-| `set_property` | 指定機器の EPC プロパティ値を SetC（応答あり）で書き込み。**機器の実際の状態を変更します**（`ReadOnlyHint: false` / `DestructiveHint: true`） |
+| `discover_devices` | Discover devices on the LAN via multicast (224.0.23.0) |
+| `get_property` | Read an EPC property value from a device with Get. For EPC `8A` (manufacturer code), a `manufacturer_name` field is added automatically |
+| `set_property` | Write an EPC property value to a device with SetC (response required). **This changes the actual state of the device** (`ReadOnlyHint: false` / `DestructiveHint: true`) |
 
-### 製品検索（HTTP）
+### Product Search (HTTP)
 
-| ツール | 概要 |
+| Tool | Description |
 |---|---|
-| `search_certified_products` | [echonet.jp](https://echonet.jp/product/echonet-lite/) の認証登録製品を検索 |
+| `search_certified_products` | Search certified and registered products on [echonet.jp](https://echonet.jp/product/echonet-lite/) |
 
-### UI 表示（MCP Apps）
+### UI Rendering (MCP Apps)
 
-機器の状態を取得し、[MCP Apps](https://modelcontextprotocol.io/community/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp)（SEP-1865）対応クライアントでは `ui://el-mcp-server/<機器>` のダッシュボードとして表示します。
+Fetches the state of a device and, in clients that support [MCP Apps](https://modelcontextprotocol.io/community/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp) (SEP-1865), shows it as a `ui://el-mcp-server/<device>` dashboard.
 
-| ツール | 概要 |
+| Tool | Description |
 |---|---|
-| `render_battery_ui` | 蓄電池（EOJ `027DXX`）の稼働状態・運転モード・蓄電残量・充放電電力を表示。稼働状態と運転モードを操作可能 |
-| `render_solar_ui` | 住宅用太陽光発電（EOJ `0279XX`）の稼働状態・瞬時発電電力・積算発電/売電電力量・系統連系状態・出力抑制状態を表示。読み取り専用 |
-| `render_v2h_ui` | 電気自動車充放電器（V2H、EOJ `027EXX`）の稼働状態・運転モード・車載電池残容量・充放電電力・積算充放電電力量・車両接続状態を表示。稼働状態と運転モードを操作可能 |
-| `render_aircon_ui` | 家庭用エアコン（EOJ `0130XX`）の稼働状態・運転モード・設定温度・室内温度・風量を表示。稼働状態・運転モード・設定温度・風量を操作可能 |
-| `render_smartmeter_ui` | 低圧スマート電力量メータ（EOJ `0288XX`）の稼働状態・瞬時電力・瞬時電流・積算電力量と、`date`(JST 基準、省略時は今日)で指定した日の 30 分毎の買電/売電電力量をグラフ/表で表示。前日/翌日へ移動可能。履歴の取得時に積算履歴収集日(EPC `E5`)を書き換え、取得後に元の値へ戻す（`ReadOnlyHint: false` / `DestructiveHint: false`） |
+| `render_battery_ui` | Shows the operation status, operation mode, remaining stored electricity, and instantaneous charging/discharging electric energy of a storage battery (EOJ `027DXX`). The operation status and operation mode can be controlled |
+| `render_solar_ui` | Shows the operation status, instantaneous amount of electricity generated, cumulative amount of electric energy generated/sold, system-interconnected type, and output power restraint status of household solar power generation (EOJ `0279XX`). Read-only |
+| `render_v2h_ui` | Shows the operation status, operation mode, remaining stored electricity of the vehicle mounted battery, instantaneous charging/discharging electric energy, cumulative amount of charging/discharging electric energy, and vehicle connection status of an EV charger and discharger (V2H, EOJ `027EXX`). The operation status and operation mode can be controlled |
+| `render_aircon_ui` | Shows the operation status, operation mode, set temperature, room temperature, and air flow rate of a home air conditioner (EOJ `0130XX`). The operation status, operation mode, set temperature, and air flow rate can be controlled |
+| `render_smartmeter_ui` | Shows the operation status, instantaneous electric power, instantaneous currents, and cumulative amount of electric energy of a low-voltage smart electric energy meter (EOJ `0288XX`), along with a chart/table of the electric energy bought/sold every 30 minutes on the day given by `date` (JST, defaults to today). You can move to the previous/next day. Fetching the history rewrites the day for which the historical data of measured cumulative amounts of electric energy is to be retrieved (EPC `E5`) and restores the original value afterwards (`ReadOnlyHint: false` / `DestructiveHint: false`) |
 
-MCP Apps 未対応のクライアント（Claude Code CLI など）では、通常のツール同様に JSON がそのまま返ります。
+In clients that do not support MCP Apps (such as the Claude Code CLI), the JSON is returned as is, just like any other tool.
 
-## アーキテクチャ
+## Architecture
 
-4 系統のツール群は、データの取得方法がそれぞれ異なります。
+Each of the four tool groups obtains its data in a different way.
 
-### 仕様検索（静的データ）
+### Specification Search (Static Data)
 
-MRA JSON とメーカーコード一覧は、ビルド時にバイナリへ埋め込まれます。ツール呼び出し時の外部通信はなく、プロセス内で完結します。
+The MRA JSON and the manufacturer code list are embedded into the binary at build time. Tool calls involve no external communication and complete in-process.
 
 ```mermaid
 sequenceDiagram
-    participant AI as AI (MCP クライアント)
+    participant AI as AI (MCP client)
     participant S as el-mcp-server
 
-    Note over AI,S: MCP プロトコル (stdio / HTTP)
+    Note over AI,S: MCP protocol (stdio / HTTP)
 
     AI->>+S: tools/call search_device_class / list_epc / get_epc_detail / search_manufacturer
-    Note over S: 埋め込み MRA JSON・メーカーコード一覧を検索<br/>（外部通信なし）
-    S-->>-AI: 機器クラス / EPC 定義 / メーカー
+    Note over S: Search the embedded MRA JSON and manufacturer code list<br/>(no external communication)
+    S-->>-AI: Device classes / EPC definitions / manufacturers
 ```
 
-### ECHONET Lite 機器通信（UDP / LAN）
+### ECHONET Lite Device Communication (UDP / LAN)
 
-ツール呼び出しのたびに同一 LAN 上の機器へ UDP でリアルタイムに問い合わせます（オンデマンド型。事前のデータ蓄積はしません）。
+Every tool call queries devices on the same LAN over UDP in real time (on demand; no data is collected in advance).
 
 ```mermaid
 sequenceDiagram
-    participant AI as AI (MCP クライアント)
+    participant AI as AI (MCP client)
     participant S as el-mcp-server
-    participant D as ECHONET Lite 機器<br/>(同一 LAN)
+    participant D as ECHONET Lite device<br/>(same LAN)
 
-    Note over AI,S: MCP プロトコル (stdio / HTTP)
+    Note over AI,S: MCP protocol (stdio / HTTP)
 
     AI->>+S: tools/call discover_devices
-    S->>+D: UDP マルチキャスト 224.0.23.0:3610<br/>Get インスタンスリスト (EPC D6)
-    D-->>-S: Get_Res (保有オブジェクトの EOJ 一覧)
-    S-->>-AI: 機器の IP / EOJ 一覧
+    S->>+D: UDP multicast 224.0.23.0:3610<br/>Get self-node instance list S (EPC D6)
+    D-->>-S: Get_Res (EOJ list of the objects it holds)
+    S-->>-AI: Device IPs / EOJ list
 
     AI->>+S: tools/call get_property (ip, eoj, epc)
-    S->>+D: UDP ユニキャスト <ip>:3610<br/>Get (指定 EPC)
-    D-->>-S: Get_Res (プロパティ値 EDT)
-    S-->>-AI: プロパティ値 (hex)
+    S->>+D: UDP unicast <ip>:3610<br/>Get (specified EPC)
+    D-->>-S: Get_Res (property value EDT)
+    S-->>-AI: Property value (hex)
 
     AI->>+S: tools/call set_property (ip, eoj, epc, edt)
-    S->>+D: UDP ユニキャスト <ip>:3610<br/>SetC (指定 EPC, 書き込み値 EDT)
-    D-->>-S: Set_Res (成功) または SetC_SNA (失敗)
-    S-->>-AI: 書き込み結果
+    S->>+D: UDP unicast <ip>:3610<br/>SetC (specified EPC, value to write EDT)
+    D-->>-S: Set_Res (success) or SetC_SNA (failure)
+    S-->>-AI: Write result
 ```
 
-`discover_devices` / `get_property` / `set_property` が通信できるのは、el-mcp-server を起動したマシンが属する LAN 上の機器のみです。
+`discover_devices` / `get_property` / `set_property` can only reach devices on the LAN that the machine running el-mcp-server belongs to.
 
-ECHONET Lite 機器は要求の送信元ポートにかかわらず UDP ポート 3610 へ応答を返すため、el-mcp-server は `discover_devices` だけでなく `get_property` / `set_property` / `render_*_ui` でも、ツール呼び出しのたびに UDP ポート 3610 を bind します（`SO_REUSEADDR` / `SO_REUSEPORT` は設定しません）。
+ECHONET Lite devices send their responses to UDP port 3610 regardless of the source port of the request, so el-mcp-server binds UDP port 3610 on every tool call, not only for `discover_devices` but also for `get_property` / `set_property` / `render_*_ui` (`SO_REUSEADDR` / `SO_REUSEPORT` are not set).
 
-EPC が書き込み不可、または EDT の形式が不正な場合、機器は `SetC_SNA` を返し、`set_property` はエラーとして報告します。
+If the EPC is not writable or the EDT is malformed, the device returns `SetC_SNA` and `set_property` reports it as an error.
 
-### 製品検索（HTTP）
+### Product Search (HTTP)
 
-ツール呼び出し時に echonet.jp へ HTTP リクエストを送り、レスポンスの HTML をパースして返します。
+On a tool call, the server sends an HTTP request to echonet.jp, parses the HTML response, and returns the result.
 
 ```mermaid
 sequenceDiagram
-    participant AI as AI (MCP クライアント)
+    participant AI as AI (MCP client)
     participant S as el-mcp-server
     participant W as echonet.jp
 
-    Note over AI,S: MCP プロトコル (stdio / HTTP)
+    Note over AI,S: MCP protocol (stdio / HTTP)
 
     AI->>+S: tools/call search_certified_products
-    S->>+W: HTTP GET /product/echonet-lite/<br/>（con_manufacturer / con_product_type / pro_num）
-    W-->>-S: HTML レスポンス
-    Note over S: HTML をパースして製品一覧を抽出
-    S-->>-AI: 製品名・メーカー・認証番号 等
+    S->>+W: HTTP GET /product/echonet-lite/<br/>(con_manufacturer / con_product_type / pro_num)
+    W-->>-S: HTML response
+    Note over S: Parse the HTML and extract the product list
+    S-->>-AI: Product name, manufacturer, certification number, etc.
 ```
 
-### UI 表示（MCP Apps）
+### UI Rendering (MCP Apps)
 
-`render_*_ui` は内部で ECHONET Lite 機器通信（UDP）を行い、取得結果を通常の `CallToolResult` として返します。MCP Apps 対応クライアントは、ツール定義の `_meta.ui.resourceUri` が指す HTML を取得し、ダッシュボードとして描画します。この HTML は `tools/ui/templates/` に置き、ビルド時に埋め込みます。全 HTML が使う共通スクリプトは、起動時に各 HTML へインラインで差し込みます。
+`render_*_ui` performs ECHONET Lite device communication (UDP) internally and returns the result as an ordinary `CallToolResult`. An MCP Apps-capable client fetches the HTML pointed to by `_meta.ui.resourceUri` in the tool definition and renders it as a dashboard. The HTML lives in `tools/ui/templates/` and is embedded at build time. The common script shared by all the HTML files is inlined into each of them at startup.
 
-`structuredContent` として返す JSON の命名規則は、全ツールで揃えています（snake_case、単位サフィックス `_w` / `_percent` / `_kwh`）。
+The JSON returned as `structuredContent` follows the same naming convention across all tools (snake_case, with the unit suffixes `_w` / `_percent` / `_kwh`).
 
 ```mermaid
 sequenceDiagram
-    participant AI as AI (MCP Apps クライアント)
+    participant AI as AI (MCP Apps client)
     participant S as el-mcp-server
-    participant D as 蓄電池<br/>(同一 LAN, EOJ 027DXX)
+    participant D as Storage battery<br/>(same LAN, EOJ 027DXX)
 
-    Note over AI,S: MCP プロトコル (stdio / HTTP)
+    Note over AI,S: MCP protocol (stdio / HTTP)
 
     AI->>+S: tools/call render_battery_ui (ip, eoj)
-    S->>+D: UDP ユニキャスト <ip>:3610<br/>Get (稼働状態・運転モード・蓄電残量・充放電電力)
-    D-->>-S: Get_Res (プロパティ値 EDT)
+    S->>+D: UDP unicast <ip>:3610<br/>Get (operation status, operation mode, remaining stored electricity, instantaneous charging/discharging electric energy)
+    D-->>-S: Get_Res (property value EDT)
     S-->>-AI: CallToolResult (JSON) + _meta.ui.resourceUri
-    Note over AI: resources/read ui://el-mcp-server/battery<br/>で HTML を取得しダッシュボード描画
+    Note over AI: Fetch the HTML with resources/read ui://el-mcp-server/battery<br/>and render the dashboard
 
-    Note over AI: ユーザーがダッシュボード上で<br/>稼働状態トグル / 運転モードを操作
+    Note over AI: The user toggles the operation status or<br/>changes the operation mode on the dashboard
     AI->>+S: tools/call set_property (ip, eoj, epc, edt)
-    S->>+D: UDP ユニキャスト <ip>:3610<br/>SetC (EPC 80: 稼働状態 または EPC DA: 運転モード)
-    D-->>-S: Set_Res (成功) または SetC_SNA (失敗)
-    S-->>-AI: 書き込み結果
+    S->>+D: UDP unicast <ip>:3610<br/>SetC (EPC 80: operation status or EPC DA: operation mode)
+    D-->>-S: Set_Res (success) or SetC_SNA (failure)
+    S-->>-AI: Write result
     AI->>+S: tools/call render_battery_ui (ip, eoj)
-    Note over S,D: 最新状態を再取得
-    S-->>-AI: CallToolResult (JSON)<br/>ダッシュボードを最新状態で再描画
+    Note over S,D: Fetch the latest state again
+    S-->>-AI: CallToolResult (JSON)<br/>Re-render the dashboard with the latest state
 ```
 
-ダッシュボードは MCP Apps の postMessage ブリッジ経由でホストに `tools/call` を直接送信できるため、操作系のコントロールは AI を介さず `set_property` → `render_*_ui`(再取得)を呼び出して画面を更新します。スマートメーターの前日/翌日ボタンも同じ仕組みで `render_smartmeter_ui` を呼び出します。
+The dashboard can send `tools/call` directly to the host through the MCP Apps postMessage bridge, so its controls update the screen by calling `set_property` → `render_*_ui` (re-fetch) without going through the AI. The previous/next day buttons of the smart meter call `render_smartmeter_ui` in the same way.
 
-## インストール
+## Installation
 
-Go 1.26 以上が必要です。
+Go 1.26 or later is required.
 
 ```bash
 go install github.com/thekuwayama/el-mcp-server@latest
 ```
 
-バイナリは `$(go env GOPATH)/bin/el-mcp-server` に配置されます。更新するときは同じコマンドを再実行してください。
+The binary is placed at `$(go env GOPATH)/bin/el-mcp-server`. To update, run the same command again.
 
 ### Claude Code
 
@@ -196,24 +196,24 @@ go install github.com/thekuwayama/el-mcp-server@latest
 claude mcp add -s user el-mcp-server -- "$(go env GOPATH)/bin/el-mcp-server"
 ```
 
-- `-s user` は、どのディレクトリで Claude Code を起動しても使えるユーザースコープです。省略すると、コマンドを実行したディレクトリ専用の Local スコープになります
-- 登録内容と接続状態は `claude mcp get el-mcp-server` で確認できます
+- `-s user` is the user scope, which makes the server available no matter which directory you start Claude Code in. If omitted, the server is registered in the local scope, which is limited to the directory where you ran the command
+- You can check the registration and connection status with `claude mcp get el-mcp-server`
 
 ### Claude Desktop
 
-[Releases](https://github.com/thekuwayama/el-mcp-server/releases) から、お使いの環境に合った `.mcpb` をダウンロードし、Claude Desktop にドラッグ & ドロップ、または「拡張機能を追加」から選択してください。
+Download the `.mcpb` for your environment from [Releases](https://github.com/thekuwayama/el-mcp-server/releases), then drag and drop it onto Claude Desktop or select it from "Add extension".
 
-| 環境 | ファイル |
+| Environment | File |
 |---|---|
-| macOS（Apple Silicon） | `el-mcp-server_<version>_darwin_arm64.mcpb` |
-| Windows（x64） | `el-mcp-server_<version>_windows_amd64.mcpb` |
+| macOS (Apple Silicon) | `el-mcp-server_<version>_darwin_arm64.mcpb` |
+| Windows (x64) | `el-mcp-server_<version>_windows_amd64.mcpb` |
 
-- Windows では、機器の探索・通信に UDP 3610 番ポートを使用するため、初回起動時に Windows Defender ファイアウォールで通信を許可する必要があります。なお、Windows での動作確認は限定的です
-- `.mcpb` は [MCP Bundle](https://github.com/anthropics/mcpb) 形式のため、Claude Desktop 以外の `.mcpb` 対応クライアントでも同じ手順で導入できます
+- On Windows, device discovery and communication use UDP port 3610, so you need to allow the communication in Windows Defender Firewall on first launch. Note that testing on Windows has been limited
+- `.mcpb` is the [MCP Bundle](https://github.com/anthropics/mcpb) format, so the same steps work for any other client that supports `.mcpb`
 
-登録後、Claude に「LAN 内の ECHONET Lite 機器を探して」「スマートメーターの EPC 一覧を教えて」「192.168.1.50 の蓄電池を UI 表示して」「192.168.1.60 の太陽光発電を UI 表示して」「192.168.1.70 の V2H を UI 表示して」「192.168.1.100 のエアコンの運転モードを冷房にして」のように話しかけると各ツールが呼び出されます。
+Once registered, the tools are called when you ask Claude things like "Find the ECHONET Lite devices on my LAN", "List the EPCs of the smart meter", "Show the UI for the storage battery at 192.168.1.50", "Show the UI for the solar power generation at 192.168.1.60", "Show the UI for the V2H at 192.168.1.70", or "Set the operation mode of the air conditioner at 192.168.1.100 to cooling".
 
-### 開発者向け（ソースからビルド）
+### For Developers (Building from Source)
 
 ```bash
 git clone git@github.com:thekuwayama/el-mcp-server.git
@@ -225,37 +225,37 @@ make build
 go install .
 ```
 
-#### 起動
+#### Running
 
-stdio モード（デフォルト）
+stdio mode (default)
 
 ```bash
 el-mcp-server
 ```
 
-HTTP モード（Streamable HTTP）
+HTTP mode (Streamable HTTP)
 
 ```bash
 el-mcp-server -transport http
 ```
 
-## データソース
+## Data Sources
 
-- [ECHONET Lite 規格書 Ver.1.14](https://echonet.jp/spec_v114_lite/) — フレーム構造・UDP 通信仕様
-- [MRA (Machine Readable Appendix) v1.4.0](https://echonet.jp/spec_mra_rr3/) — 機器クラス・EPC 定義。Appendix Release R の公式 JSON 版を `echonet/spec/mra/` に収録し、ビルド時に埋め込み
-- [ECHONET Lite 認証製品検索](https://echonet.jp/product/echonet-lite/) — `search_certified_products` が実行時に取得
-- [メーカーコード一覧](https://echonet.jp/wp/wp-content/uploads/pdf/General/Echonet/ManufacturerCode/list_code.xlsx) — EPC `8A` の解決と `search_manufacturer` 用。`echonet/spec/manufacturers/codes.json` に収録し、ビルド時に埋め込み。`make manufacturers` で再生成でき、CI（`generated.yaml`）が月次で更新 PR を作成
+- [ECHONET Lite Specification Ver.1.14](https://echonet.jp/spec_v114_lite/) — frame structure and UDP communication specification
+- [MRA (Machine Readable Appendix) v1.4.0](https://echonet.jp/spec_mra_rr3/) — device class and EPC definitions. The official JSON version of Appendix Release R is stored in `echonet/spec/mra/` and embedded at build time
+- [ECHONET Lite certified product search](https://echonet.jp/product/echonet-lite/) — fetched at runtime by `search_certified_products`
+- [Manufacturer code list](https://echonet.jp/wp/wp-content/uploads/pdf/General/Echonet/ManufacturerCode/list_code.xlsx) — used to resolve EPC `8A` and by `search_manufacturer`. Stored in `echonet/spec/manufacturers/codes.json` and embedded at build time. It can be regenerated with `make manufacturers`, and CI (`generated.yaml`) opens an update PR monthly
 
-仕様は [echonet.jp の仕様総合ページ](https://echonet.jp/spec_g/) から辿れます。
+The specifications can be found from the [specifications page on echonet.jp](https://echonet.jp/spec_g/).
 
-## MRA データ更新手順
+## Updating the MRA Data
 
-`echonet/spec/mra/` の JSON を最新の MRA (Machine Readable Appendix) に差し替える手順は Claude Code スキル `/update-mra`（[`.claude/skills/update-mra/SKILL.md`](.claude/skills/update-mra/SKILL.md)）を参照してください。`cmd/update-mra` が VERSION 比較・ダウンロード・展開・コピーをまとめて行います。
+For how to replace the JSON in `echonet/spec/mra/` with the latest MRA (Machine Readable Appendix), see the Claude Code skill `/update-mra` ([`.claude/skills/update-mra/SKILL.md`](.claude/skills/update-mra/SKILL.md)). `cmd/update-mra` handles the VERSION comparison, download, extraction, and copy in one go.
 
-## 制限事項
+## Limitations
 
-- 認証機構を実装していません。[MCP の Authorization 仕様](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)では、認証をサポートする場合、HTTP ベーストランスポートの実装は OAuth 2.1 ベースの同仕様に準拠すべき（SHOULD）とされていますが、本サーバーは未対応です。HTTP モードは信頼できるネットワーク内でのみ使用してください。なお、ブラウザ上の Web ページからのクロスオリジンリクエスト（`Origin` / `Sec-Fetch-Site` で判定）は 403 で拒否します
-- 機器への書き込みは SetC のみに対応しています。応答のない SetI では書き込みの成否を確認できないため、実装していません
-- `set_property` は機器の実際の状態（運転モード・温度設定など）を変更します。呼び出し前に、対象 EPC が書き込み可能か、EDT が正しい形式かを `get_epc_detail` で確認してください
-- `search_certified_products` の `maker` / `category` / `keyword` はすべて echonet.jp 側の検索フォームで絞り込みます。`maker` は echonet.jp 上の日本語表記（例: `パナソニック`）に部分一致するため、英語表記（例: `Panasonic`）では見つかりません。`category` は echonet.jp の機種カテゴリ名（例: `家庭用エアコン`）で指定します。指定時は検索ページからカテゴリ一覧を取得して対応する値に変換します。`limit` の上限は 100 件です
-- `discover_devices` / `get_property` / `set_property` は IPv4（UDP4ソケット）のみに対応しています。IPv6 の ECHONET Lite 機器（マルチキャストアドレス `FF02::1`）は探索・操作できません
+- No authentication mechanism is implemented. The [MCP Authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) states that implementations using an HTTP-based transport SHOULD conform to that OAuth 2.1-based specification when supporting authorization, but this server does not support it. Use HTTP mode only within a trusted network. Cross-origin requests from web pages in a browser (detected via `Origin` / `Sec-Fetch-Site`) are rejected with 403
+- Only SetC is supported for writing to devices. SetI, which has no response, is not implemented because the success or failure of a write cannot be confirmed
+- `set_property` changes the actual state of a device (operation mode, temperature setting, etc.). Before calling it, check with `get_epc_detail` that the target EPC is writable and that the EDT is in the correct format
+- The `maker` / `category` / `keyword` parameters of `search_certified_products` all filter through the search form on echonet.jp. `maker` is a partial match against the Japanese name used on echonet.jp (e.g. `パナソニック`), so the English name (e.g. `Panasonic`) will not match. `category` takes a device category name as used on echonet.jp (e.g. `家庭用エアコン`). When it is given, the category list is fetched from the search page and the name is converted to the corresponding value. The maximum `limit` is 100
+- `discover_devices` / `get_property` / `set_property` support IPv4 only (UDP4 sockets). IPv6 ECHONET Lite devices (multicast address `FF02::1`) cannot be discovered or controlled
