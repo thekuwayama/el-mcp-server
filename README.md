@@ -1,5 +1,7 @@
 # el-mcp-server
 
+[日本語](README.ja.md)
+
 <!-- mcp-name: io.github.thekuwayama/el-mcp-server -->
 
 [![Actions Status](https://github.com/thekuwayama/el-mcp-server/actions/workflows/ci.yaml/badge.svg)](https://github.com/thekuwayama/el-mcp-server/actions/workflows/ci.yaml)
