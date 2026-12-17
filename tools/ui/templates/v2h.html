@@ -138,17 +138,15 @@
     clearError();
     setControlsEnabled(false);
 
-    app.callTool("set_property", { ip: current.ip, eoj: current.eoj, epc: epc, edt: edt })
-      .then(function () {
-        return app.callTool("render_v2h_ui", { ip: current.ip, eoj: current.eoj });
-      })
-      .then(function (result) {
-        render(result && result.structuredContent);
-      })
-      .catch(function (err) {
-        showError(err);
-        setControlsEnabled(true);
-      });
+    app.runAction(function () {
+      return app.callTool("set_property", { ip: current.ip, eoj: current.eoj, epc: epc, edt: edt })
+        .then(app.refresh)
+        .then(render)
+        .catch(function (err) {
+          showError(err);
+          setControlsEnabled(true);
+        });
+    });
   }
 
   btnStatus.addEventListener("click", function () {
@@ -210,7 +208,11 @@
     document.getElementById("v-connection").textContent = state.vehicle_connection_status || "不明";
   }
 
-  var app = ElMcpApp.start({ name: "v2h", onToolResult: render });
+  var app = ElMcpApp.start({
+    name: "v2h",
+    onToolResult: render,
+    refresh: { tool: "render_v2h_ui", onError: showError, onRecover: clearError }
+  });
 })();
 </script>
 </body>

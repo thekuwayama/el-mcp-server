@@ -52,6 +52,15 @@
     background: rgba(239,108,0,0.15);
     color: #ef6c00;
   }
+
+  .error {
+    margin-top: 10px;
+    font-size: 12px;
+    color: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    .error { color: #ef9a9a; }
+  }
 </style>
 </head>
 <body>
@@ -68,10 +77,23 @@
     <dt>出力抑制状態</dt><dd id="v-restraint">-</dd>
   </dl>
   <div class="empty" id="empty" hidden>この機器からは表示可能な情報が取得できませんでした。</div>
+  <div class="error" id="error" hidden></div>
 </div>
 <!-- el-mcp-server:common-js -->
 <script>
 (function () {
+  var errorEl = document.getElementById("error");
+
+  function showError(err) {
+    errorEl.textContent = (err && err.message) || String(err);
+    errorEl.hidden = false;
+  }
+
+  function clearError() {
+    errorEl.hidden = true;
+    errorEl.textContent = "";
+  }
+
   function render(state) {
     if (!state) return;
     document.getElementById("empty").hidden = true;
@@ -106,7 +128,11 @@
     document.getElementById("v-restraint").textContent = state.output_power_restraint_status || "不明";
   }
 
-  ElMcpApp.start({ name: "solar", onToolResult: render });
+  ElMcpApp.start({
+    name: "solar",
+    onToolResult: render,
+    refresh: { tool: "render_solar_ui", onError: showError, onRecover: clearError }
+  });
 })();
 </script>
 </body>

@@ -175,6 +175,28 @@ func TestDashboardHTMLInjectsCommonJS(t *testing.T) {
 	}
 }
 
+// TestDashboardRefreshTool checks that every polling dashboard re-fetches with
+// its own render tool. The smart meter dashboard must not poll, because its
+// render tool rewrites EPC E5 on the device.
+func TestDashboardRefreshTool(t *testing.T) {
+	for name, html := range dashboardHTMLs() {
+		scripts := extractScripts(html)
+		if len(scripts) != 2 {
+			t.Fatalf("%s: got %d <script> elements, want 2 (common + device)", name, len(scripts))
+		}
+		device := scripts[1]
+		if name == "smartmeter" {
+			if strings.Contains(device, "refresh:") {
+				t.Errorf("%s: dashboard must not poll", name)
+			}
+			continue
+		}
+		if want := fmt.Sprintf("refresh: { tool: %q,", "render_"+name+"_ui"); !strings.Contains(device, want) {
+			t.Errorf("%s: device <script> does not contain %s", name, want)
+		}
+	}
+}
+
 func TestInjectCommonJS(t *testing.T) {
 	const js = "var x = 1;\n"
 	got, err := injectCommonJS("<body>"+commonJSPlaceholder+"</body>", js)

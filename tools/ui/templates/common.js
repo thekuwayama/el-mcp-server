@@ -7,19 +7,49 @@
 //
 // Usage from a template script:
 //
-//   var app = ElMcpApp.start({ name: "battery", onToolResult: render });
-//   app.callTool("render_battery_ui", { ip: ip, eoj: eoj }).then(...);
+//   var app = ElMcpApp.start({
+//     name: "battery",
+//     onToolResult: render,
+//     refresh: { tool: "render_battery_ui", onError: showError, onRecover: clearError }
+//   });
+//   app.runAction(function () {
+//     return app.callTool("set_property", { ... }).then(app.refresh).then(render);
+//   });
 var ElMcpApp = (function () {
   var INITIALIZE_TIMEOUT_MS = 2000;
+
+  // Delays between the re-fetches of options.refresh. A device takes a while
+  // to follow a new setting, so the ones right after a control action come at
+  // shorter delays than the regular interval.
+  var POLL_AFTER_ACTION_MS = [1000, 2000, 3000, 5000, 8000];
+  var POLL_INTERVAL_MS = 30000;
 
   // start registers the host message listener, performs the ui/initialize
   // handshake and starts size reporting. options.name is the device name used
   // in appInfo (el-mcp-server-<name>-ui); options.onToolResult receives the
   // structuredContent of every ui/notifications/tool-result.
+  //
+  // options.refresh is optional and turns on the periodic re-fetch: the view
+  // calls refresh.tool with the ip and eoj of the last state and hands the
+  // result to options.onToolResult. Nothing pushes the device state to the
+  // view, and measured values are never announced by the device, so the view
+  // has to ask. refresh.onError receives the error of a failed re-fetch, and
+  // refresh.onRecover is called when that error no longer applies.
   function start(options) {
     var nextId = 1;
     var pending = {};
     var onToolResult = options.onToolResult;
+    var refreshOptions = options.refresh;
+
+    var target = null;      // ip and eoj of the last state: the arguments of refresh.tool
+    var pollTimer = null;
+    var pollDelays = [];    // delays left from POLL_AFTER_ACTION_MS
+    var pollFailed = false; // refresh.onError was called and not yet undone
+    var inFlight = false;   // a control action or a poll is waiting for the host
+    var inView = true;
+    // Bumped by every control action, so that a poll still in flight is
+    // dropped instead of overwriting the state the action is about to fetch.
+    var generation = 0;
 
     window.addEventListener("message", function (event) {
       var msg = event.data;
@@ -34,7 +64,8 @@ var ElMcpApp = (function () {
       }
 
       if (msg.method === "ui/notifications/tool-result") {
-        onToolResult(msg.params && msg.params.structuredContent);
+        onToolResult(rememberTarget(msg.params && msg.params.structuredContent));
+        scheduleNextPoll();
       }
     });
 
@@ -73,6 +104,102 @@ var ElMcpApp = (function () {
 
     function sendNotification(method, params) {
       window.parent.postMessage({ jsonrpc: "2.0", method: method, params: params }, "*");
+    }
+
+    function rememberTarget(state) {
+      if (state && state.ip && state.eoj) target = { ip: state.ip, eoj: state.eoj };
+      return state;
+    }
+
+    // refresh calls refresh.tool once and resolves to its state. It does not
+    // hand the state to options.onToolResult; the caller decides.
+    function refresh() {
+      if (!refreshOptions || !target) return Promise.reject(new Error("no device to re-fetch"));
+      return callTool(refreshOptions.tool, target).then(function (result) {
+        return rememberTarget(result && result.structuredContent);
+      });
+    }
+
+    function canPoll() {
+      return !!refreshOptions && !!target && !inFlight && !document.hidden && inView;
+    }
+
+    function cancelPoll() {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+
+    function scheduleNextPoll() {
+      cancelPoll();
+      if (!canPoll()) return;
+      pollTimer = setTimeout(poll, pollDelays.length ? pollDelays.shift() : POLL_INTERVAL_MS);
+    }
+
+    function poll() {
+      cancelPoll();
+      if (!canPoll()) return;
+      var gen = generation;
+      inFlight = true;
+
+      refresh()
+        .then(function (state) {
+          if (gen !== generation) return;
+          if (pollFailed) {
+            pollFailed = false;
+            refreshOptions.onRecover();
+          }
+          onToolResult(state);
+        }, function (err) {
+          if (gen !== generation) return;
+          pollFailed = true;
+          refreshOptions.onError(err);
+        })
+        .then(function () {
+          if (gen !== generation) return;
+          inFlight = false;
+          scheduleNextPoll();
+        });
+    }
+
+    // runAction runs a control action: a function returning a promise that
+    // settles once the action and its own re-fetch are done. Polling stops
+    // for the duration and resumes at the shorter delays.
+    function runAction(action) {
+      cancelPoll();
+      var gen = ++generation;
+      inFlight = true;
+      if (pollFailed) {
+        pollFailed = false;
+        refreshOptions.onRecover();
+      }
+
+      function done() {
+        if (gen !== generation) return;
+        inFlight = false;
+        pollDelays = POLL_AFTER_ACTION_MS.slice();
+        scheduleNextPoll();
+      }
+      action().then(done, done);
+    }
+
+    // Stops polling while nobody can see the dashboard, and re-fetches at
+    // once when it comes back, since the state on screen may be arbitrarily
+    // old.
+    function onVisibilityChange() {
+      if (!canPoll()) cancelPoll();
+      else if (pollTimer === null) poll();
+    }
+
+    if (refreshOptions) {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      // document.hidden only follows the host tab. A dashboard scrolled out
+      // of the conversation is caught by the observer instead.
+      if (typeof IntersectionObserver === "function") {
+        new IntersectionObserver(function (entries) {
+          inView = entries[entries.length - 1].isIntersecting;
+          onVisibilityChange();
+        }).observe(document.documentElement);
+      }
     }
 
     // Dimensions the host pinned itself. Reporting these back is pointless, and
@@ -139,7 +266,7 @@ var ElMcpApp = (function () {
       startSizeReporting();
     });
 
-    return { callTool: callTool };
+    return { callTool: callTool, refresh: refresh, runAction: runAction };
   }
 
   return { start: start };
