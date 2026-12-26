@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,6 +30,7 @@ func nextTID() uint16 {
 // source port, so both unicast Send and multicast Discover must themselves bind
 // to UDPPort to receive them. Only one such binding can exist on the host at a
 // time, so callers share this lock instead of using an ephemeral source port.
+// While a Listener holds the binding, they share its socket under the same lock.
 var udpMu sync.Mutex
 
 // receiveDeadline returns the earlier of now+timeout and ctx's deadline, so a
@@ -70,6 +72,20 @@ func Send(ctx context.Context, ip string, frame *Frame, timeout time.Duration) (
 		return nil, fmt.Errorf("encode frame: %w", err)
 	}
 
+	if activeListener != nil {
+		var resp *Frame
+		err := activeListener.exchange(ctx, data, raddr, timeout, func(src net.IP, data []byte) bool {
+			if resp == nil {
+				resp, _ = matchResponse(src, data, raddr.IP, frame.TID)
+			}
+			return resp != nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return resp, nil
+	}
+
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{Port: UDPPort})
 	if err != nil {
 		return nil, fmt.Errorf("listen udp :%d: %w", UDPPort, err)
@@ -98,18 +114,24 @@ func Send(ctx context.Context, ip string, frame *Frame, timeout time.Duration) (
 			}
 			return nil, fmt.Errorf("read udp: %w", err)
 		}
-		if !src.IP.Equal(raddr.IP) {
-			continue
+		if resp, ok := matchResponse(src.IP, buf[:n], raddr.IP, frame.TID); ok {
+			return resp, nil
 		}
-		resp, err := Decode(buf[:n])
-		if err != nil {
-			continue
-		}
-		if resp.TID != frame.TID {
-			continue
-		}
-		return resp, nil
 	}
+}
+
+// matchResponse decodes data and reports whether it is the response from ip to
+// the request identified by tid. An INF is never a response, even though its
+// TID, chosen by the device, can happen to equal tid.
+func matchResponse(src net.IP, data []byte, ip net.IP, tid uint16) (*Frame, bool) {
+	if !src.Equal(ip) {
+		return nil, false
+	}
+	resp, err := Decode(data)
+	if err != nil || resp.TID != tid || resp.ESV == ESVInf {
+		return nil, false
+	}
+	return resp, true
 }
 
 // DiscoverResult holds the result of a device discovery.
@@ -126,6 +148,29 @@ func Discover(ctx context.Context, timeout time.Duration) ([]DiscoverResult, err
 	defer udpMu.Unlock()
 
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	tid := nextTID()
+	data, err := NewGetRequest(tid, NodeProfileEOJ, 0xD6).Encode()
+	if err != nil {
+		return nil, fmt.Errorf("encode frame: %w", err)
+	}
+	dst := &net.UDPAddr{
+		IP:   net.ParseIP(MulticastAddr),
+		Port: UDPPort,
+	}
+	c := &discoverCollector{tid: tid, seen: map[string]bool{}}
+
+	if activeListener != nil {
+		err := activeListener.exchange(ctx, data, dst, timeout, func(src net.IP, data []byte) bool {
+			c.add(src, data)
+			return false
+		})
+		// Running out of time is the normal end of the collection window.
+		if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			return c.results, nil
+		}
 		return nil, err
 	}
 
@@ -158,16 +203,6 @@ func Discover(ctx context.Context, timeout time.Duration) ([]DiscoverResult, err
 	stop := cancelOnDone(ctx, conn)
 	defer stop()
 
-	tid := nextTID()
-	frame := NewGetRequest(tid, NodeProfileEOJ, 0xD6)
-	dst := &net.UDPAddr{
-		IP:   net.ParseIP(MulticastAddr),
-		Port: UDPPort,
-	}
-	data, err := frame.Encode()
-	if err != nil {
-		return nil, fmt.Errorf("encode frame: %w", err)
-	}
 	if _, err := conn.WriteTo(data, dst); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
@@ -175,35 +210,44 @@ func Discover(ctx context.Context, timeout time.Duration) ([]DiscoverResult, err
 		return nil, fmt.Errorf("multicast write: %w", err)
 	}
 
-	seen := map[string]bool{}
-	var results []DiscoverResult
 	buf := make([]byte, 1500)
-
 	for time.Now().Before(deadline) {
 		n, src, err := conn.ReadFromUDP(buf)
 		if err != nil {
 			break
 		}
-		ip := src.IP.String()
-		if seen[ip] {
-			continue
-		}
-		// Only record the IP once a valid response to this request arrives, so
-		// that stray packets (e.g. a late response to an earlier get_property,
-		// a Get_SNA or an unsolicited INF) do not hide the real response.
-		eojs, ok := parseDiscoverResponse(buf[:n], tid)
-		if !ok {
-			continue
-		}
-		seen[ip] = true
-		results = append(results, DiscoverResult{IP: ip, EOJs: eojs})
+		c.add(src.IP, buf[:n])
 	}
 	// A canceled caller no longer wants the results. Reaching ctx's deadline,
 	// on the other hand, is just an earlier end of the collection window.
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return nil, ctx.Err()
 	}
-	return results, nil
+	return c.results, nil
+}
+
+// discoverCollector gathers the responses to the discovery request tid.
+type discoverCollector struct {
+	tid     uint16
+	seen    map[string]bool
+	results []DiscoverResult
+}
+
+// add records the device at src if data is its first valid response. The IP is
+// only marked as seen then, so that stray packets (e.g. a late response to an
+// earlier get_property, a Get_SNA or an unsolicited INF) do not hide the real
+// response.
+func (c *discoverCollector) add(src net.IP, data []byte) {
+	ip := src.String()
+	if c.seen[ip] {
+		return
+	}
+	eojs, ok := parseDiscoverResponse(data, c.tid)
+	if !ok {
+		return
+	}
+	c.seen[ip] = true
+	c.results = append(c.results, DiscoverResult{IP: ip, EOJs: eojs})
 }
 
 // parseDiscoverResponse checks whether data is a Get_Res to the discovery
