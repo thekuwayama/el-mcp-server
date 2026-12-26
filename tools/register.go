@@ -20,19 +20,20 @@ func NewServer(version string) *mcp.Server {
 	return s
 }
 
-// Register adds all el-mcp-server tools to the given MCP server.
+// Register adds all el-mcp-server tools and events to the given MCP server.
 func Register(s *mcp.Server) {
 	registerSpecTools(s)
 	registerNetworkTools(s)
 	registerProductTools(s)
 	registerUITools(s)
 	registerSkills(s)
+	registerEvents(s)
 }
 
 // Capabilities returns the server capabilities required by el-mcp-server,
-// including the MCP Apps (SEP-1865) UI and Skills over MCP (SEP-2640)
-// extension advertisements, on top of
-// the SDK's historical default of a bare logging capability.
+// including the MCP Apps (SEP-1865) UI, Skills over MCP (SEP-2640) and MCP
+// Events (SEP-3415) extension advertisements, on top of the SDK's historical
+// default of a bare logging capability.
 func Capabilities() *mcp.ServerCapabilities {
 	caps := &mcp.ServerCapabilities{
 		Logging: &mcp.LoggingCapabilities{},
@@ -41,5 +42,6 @@ func Capabilities() *mcp.ServerCapabilities {
 		"mimeTypes": []string{MCPAppsUIMimeType},
 	})
 	caps.AddExtension(SkillsExtension, nil)
+	caps.AddExtension(EventsExtension, nil)
 	return caps
 }

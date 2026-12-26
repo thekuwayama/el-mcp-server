@@ -25,4 +25,7 @@ type EPCDef struct {
 	Unit        string
 	AccessRules string // e.g. "Get", "Set/Get", "Anno/Get"
 	Description string
+	// States maps the EDT of a state value (uppercase hex, e.g. "30") to its
+	// Japanese name.
+	States map[string]string
 }

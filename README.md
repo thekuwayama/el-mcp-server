@@ -12,10 +12,11 @@ An MCP (Model Context Protocol) server for ECHONET Lite specification data and d
 
 ## MCP Tools
 
-All tools are read-only (`ReadOnlyHint: true`) except `set_property` and `render_smartmeter_ui`, which write to devices. The tools fall into four groups:
+All tools are read-only (`ReadOnlyHint: true`) except `set_property` and `render_smartmeter_ui`, which write to devices. The tools fall into four groups, and event subscription is available in addition to them:
 
 - **Specification search** — searches the embedded (`//go:embed`) MRA JSON and manufacturer code list in-process (no external communication)
 - **Device communication** — queries ECHONET Lite devices on the LAN over UDP
+- **Event subscription** — delivers property value notifications (INF) from devices to MCP Events-capable clients
 - **Product search** — sends HTTP requests to echonet.jp
 - **UI rendering** — shows device communication results as a dashboard in MCP Apps-capable clients
 
@@ -58,6 +59,19 @@ Communicates with ECHONET Lite devices on the same LAN over UDP (port 3610).
 | `discover_devices` | Discover devices on the LAN via multicast (224.0.23.0) |
 | `get_property` | Read an EPC property value from a device with Get. For EPC `8A` (manufacturer code), a `manufacturer_name` field is added automatically. For EPC `9D` / `9E` / `9F` (property maps), an `epcs` field lists the EPCs |
 | `set_property` | Write an EPC property value to a device with SetC (response required). **This changes the actual state of the device** (`ReadOnlyHint: false` / `DestructiveHint: true`) |
+
+### Event Subscription (MCP Events)
+
+Delivers the property value notifications (INF) that devices send on their own as [MCP Events](https://modelcontextprotocol.io/seps/3415-events-extension) (SEP-3415). Ask something like "Tell me when the operation mode of the storage battery changes", and the notification makes the AI act.
+
+| Event | Description |
+|---|---|
+| `property.announced` | Fires for each property in an INF. Can be filtered by `ip` / `eoj` / `epc` / `edt` (all optional) |
+
+- Devices only announce the EPCs in their status change announcement property map (EPC `9D`). For other EPCs, call `get_property` periodically to detect changes
+- Poll is the only delivery mode. The client must support MCP protocol 2026-07-28 or later and MCP Events
+- In Claude Code this is a beta feature: start it with the environment variable `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` ([documentation](https://code.claude.com/docs/en/mcp#mcp-events))
+- UDP port 3610 stays bound during a subscription and is released about 2 seconds after it ends. During a subscription, other el-mcp-server processes on the same machine cannot communicate with devices
 
 ### Product Search (HTTP)
 
@@ -129,9 +143,41 @@ sequenceDiagram
 
 `discover_devices` / `get_property` / `set_property` can only reach devices on the LAN that the machine running el-mcp-server belongs to.
 
-ECHONET Lite devices send their responses to UDP port 3610 regardless of the source port of the request, so el-mcp-server binds UDP port 3610 on every tool call, not only for `discover_devices` but also for `get_property` / `set_property` / `render_*_ui` (`SO_REUSEADDR` / `SO_REUSEPORT` are not set).
+ECHONET Lite devices send their responses to UDP port 3610 regardless of the source port of the request, so el-mcp-server binds UDP port 3610 on every tool call, not only for `discover_devices` but also for `get_property` / `set_property` / `render_*_ui` (`SO_REUSEADDR` / `SO_REUSEPORT` are not set). During an event subscription, they share the socket that is kept bound.
 
 If the EPC is not writable or the EDT is malformed, the device returns `SetC_SNA` and `set_property` reports it as an error.
+
+### Event Subscription (MCP Events)
+
+The MCP client manages the subscription. It calls `events/poll` periodically, and el-mcp-server returns the matching INFs received since the previous poll.
+
+```mermaid
+sequenceDiagram
+    participant AI as AI (MCP client)
+    participant S as el-mcp-server
+    participant D as ECHONET Lite device<br/>(same LAN)
+
+    Note over AI,S: MCP protocol (stdio / HTTP)
+
+    AI->>+S: events/poll property.announced (ip, eoj, epc)
+    S->>+D: UDP unicast <ip>:3610<br/>Get status change announcement property map (EPC 9D)
+    D-->>-S: Get_Res (EPCs announced with INF)
+    Note over S: Bind UDP port 3610 and start receiving INFs
+    S-->>-AI: No events / cursor
+
+    loop During the subscription
+        AI->>+S: events/poll (cursor)
+        S-->>-AI: No events / cursor
+    end
+
+    D-)S: UDP multicast 224.0.23.0:3610<br/>INF (changed property value EDT)
+    AI->>+S: events/poll (cursor)
+    S-->>-AI: property.announced (ip, eoj, epc, edt_hex) / cursor
+    Note over AI: Act on the event as the user asked
+
+    Note over AI,S: Unsubscribing just stops the events/poll calls<br/>(there is no RPC for it)
+    Note over S: Release UDP port 3610 when the next poll does not come
+```
 
 ### Product Search (HTTP)
 
