@@ -50,6 +50,11 @@ func main() {
 	}
 }
 
+// statelessProtocolVersion is the first MCP protocol version without sessions.
+// The SDK serves it only in stateless mode. Older clients keep using sessions,
+// without which set_property could not ask them to confirm a write.
+const statelessProtocolVersion = "2026-07-28"
+
 // newHTTPHandler returns the Streamable HTTP handler wrapped with cross-origin
 // protection. Binding to loopback is not an authentication boundary: without
 // this, a web page open in the user's browser could send cross-origin requests
@@ -57,8 +62,16 @@ func main() {
 // rebinding protection only checks the Host header, so Origin /
 // Sec-Fetch-Site is verified here.
 func newHTTPHandler(server *mcp.Server) http.Handler {
-	handler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
-		return server
-	}, nil)
+	getServer := func(*http.Request) *mcp.Server { return server }
+	stateful := mcp.NewStreamableHTTPHandler(getServer, nil)
+	stateless := mcp.NewStreamableHTTPHandler(getServer, &mcp.StreamableHTTPOptions{Stateless: true})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Protocol versions are dates, so they compare as strings.
+		if r.Header.Get("Mcp-Protocol-Version") >= statelessProtocolVersion {
+			stateless.ServeHTTP(w, r)
+			return
+		}
+		stateful.ServeHTTP(w, r)
+	})
 	return http.NewCrossOriginProtection().Handler(handler)
 }

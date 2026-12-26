@@ -59,3 +59,40 @@ func TestHTTPHandlerRejectsCrossOriginRequests(t *testing.T) {
 		})
 	}
 }
+
+// TestHTTPHandlerSessions checks that only clients on a protocol version with
+// sessions get one: newer versions are served statelessly, while older clients
+// need the session to be asked for confirmation.
+func TestHTTPHandlerSessions(t *testing.T) {
+	srv := httptest.NewServer(newHTTPHandler(tools.NewServer("test")))
+	defer srv.Close()
+
+	post := func(body string, header map[string]string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		for k, v := range header {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+
+	old := post(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`, nil)
+	if old.StatusCode != http.StatusOK || old.Header.Get("Mcp-Session-Id") == "" {
+		t.Errorf("2025-11-25: status = %d, session = %q, want a session", old.StatusCode, old.Header.Get("Mcp-Session-Id"))
+	}
+	current := post(`{"jsonrpc":"2.0","id":1,"method":"skills/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+		map[string]string{"Mcp-Protocol-Version": "2026-07-28", "Mcp-Method": "skills/list"})
+	if current.StatusCode != http.StatusOK || current.Header.Get("Mcp-Session-Id") != "" {
+		t.Errorf("2026-07-28: status = %d, session = %q, want no session", current.StatusCode, current.Header.Get("Mcp-Session-Id"))
+	}
+}
