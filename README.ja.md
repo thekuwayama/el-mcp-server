@@ -10,10 +10,11 @@ ECHONET Lite の仕様データと LAN 上の機器を AI から利用可能に�
 
 ## 提供する MCP ツール
 
-4 系統のツール群があります。機器へ書き込む `set_property` と `render_smartmeter_ui` を除くすべてのツールは読み取り専用（`ReadOnlyHint: true`）です:
+4 系統のツール群と、機器からの通知を受け取るイベント購読があります。機器へ書き込む `set_property` と `render_smartmeter_ui` を除くすべてのツールは読み取り専用（`ReadOnlyHint: true`）です:
 
 - **仕様検索** — 埋め込み (`//go:embed`) MRA JSON・メーカーコード一覧をプロセス内で検索 (外部通信なし)
 - **機器通信** — LAN 上の ECHONET Lite 機器へ UDP で問い合わせ
+- **イベント購読** — 機器からのプロパティ値通知（INF）を MCP Events 対応クライアントに通知
 - **製品検索** — echonet.jp へ HTTP でリクエスト
 - **UI 表示** — 機器通信結果を MCP Apps 対応クライアントでダッシュボード表示
 
@@ -56,6 +57,19 @@ ECHONET Lite Appendix の公式機械可読版 [MRA (Machine Readable Appendix)]
 | `discover_devices` | マルチキャスト（224.0.23.0）で LAN 内の機器を探索 |
 | `get_property` | 指定機器の EPC プロパティ値を Get で取得。EPC `8A`（メーカーコード）は `manufacturer_name` フィールドも自動付与。EPC `9D` / `9E` / `9F`（プロパティマップ）は EPC の一覧を `epcs` フィールドに付与 |
 | `set_property` | 指定機器の EPC プロパティ値を SetC（応答あり）で書き込み。**機器の実際の状態を変更します**（`ReadOnlyHint: false` / `DestructiveHint: true`） |
+
+### イベント購読（MCP Events）
+
+機器が自発的に送るプロパティ値通知（INF）を、[MCP Events](https://modelcontextprotocol.io/seps/3415-events-extension)（SEP-3415）のイベントとして届けます。「蓄電池の運転モードが変わったら教えて」のように頼むと、通知をきっかけに AI が動きます。
+
+| イベント | 概要 |
+|---|---|
+| `property.announced` | INF に含まれるプロパティごとに発生。`ip` / `eoj` / `epc` / `edt` で絞り込み可能（すべて任意） |
+
+- 通知されるのは、機器の状変アナウンスプロパティマップ（EPC `9D`）に含まれる EPC だけです。含まれない EPC の変化は、`get_property` を定期的に呼び出して調べてください
+- 配信方式は poll のみです。MCP プロトコル 2026-07-28 以降と MCP Events に対応したクライアントが必要です
+- Claude Code ではベータ機能のため、環境変数 `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` を付けて起動してください（[ドキュメント](https://code.claude.com/docs/ja/mcp#mcp-events)）
+- 購読中は UDP ポート 3610 を bind し続け、購読をやめると約 2 秒後に解放します。購読中は、同じマシンで動く別の el-mcp-server プロセスは機器と通信できません
 
 ### 製品検索（HTTP）
 
@@ -127,9 +141,41 @@ sequenceDiagram
 
 `discover_devices` / `get_property` / `set_property` が通信できるのは、el-mcp-server を起動したマシンが属する LAN 上の機器のみです。
 
-ECHONET Lite 機器は要求の送信元ポートにかかわらず UDP ポート 3610 へ応答を返すため、el-mcp-server は `discover_devices` だけでなく `get_property` / `set_property` / `render_*_ui` でも、ツール呼び出しのたびに UDP ポート 3610 を bind します（`SO_REUSEADDR` / `SO_REUSEPORT` は設定しません）。
+ECHONET Lite 機器は要求の送信元ポートにかかわらず UDP ポート 3610 へ応答を返すため、el-mcp-server は `discover_devices` だけでなく `get_property` / `set_property` / `render_*_ui` でも、ツール呼び出しのたびに UDP ポート 3610 を bind します（`SO_REUSEADDR` / `SO_REUSEPORT` は設定しません）。イベントの購読中は、bind したままのソケットを共有します。
 
 EPC が書き込み不可、または EDT の形式が不正な場合、機器は `SetC_SNA` を返し、`set_property` はエラーとして報告します。
+
+### イベント購読（MCP Events）
+
+購読を管理するのは MCP クライアントです。クライアントが `events/poll` を定期的に呼び出し、el-mcp-server は前回の poll 以降に届いた INF のうち、条件に合うものを返します。
+
+```mermaid
+sequenceDiagram
+    participant AI as AI (MCP クライアント)
+    participant S as el-mcp-server
+    participant D as ECHONET Lite 機器<br/>(同一 LAN)
+
+    Note over AI,S: MCP プロトコル (stdio / HTTP)
+
+    AI->>+S: events/poll property.announced (ip, eoj, epc)
+    S->>+D: UDP ユニキャスト <ip>:3610<br/>Get 状変アナウンスプロパティマップ (EPC 9D)
+    D-->>-S: Get_Res (INF で通知する EPC の一覧)
+    Note over S: UDP ポート 3610 を bind し、INF の受信を開始
+    S-->>-AI: イベントなし / cursor
+
+    loop 購読中
+        AI->>+S: events/poll (cursor)
+        S-->>-AI: イベントなし / cursor
+    end
+
+    D-)S: UDP マルチキャスト 224.0.23.0:3610<br/>INF (変化したプロパティ値 EDT)
+    AI->>+S: events/poll (cursor)
+    S-->>-AI: property.announced (ip, eoj, epc, edt_hex) / cursor
+    Note over AI: イベントを受けて、依頼された内容を実行
+
+    Note over AI,S: 購読をやめると events/poll を呼ばなくなる<br/>（解除の RPC はない）
+    Note over S: 次の poll が来なければ UDP ポート 3610 を解放
+```
 
 ### 製品検索（HTTP）
 

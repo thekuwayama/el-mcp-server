@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -143,6 +144,7 @@ func convertEPCs(props []mraProp) []EPCDef {
 			Unit:        unitString(data),
 			AccessRules: accessRuleString(p.AccessRule.Get, p.AccessRule.Set, p.AccessRule.Inf),
 			Description: desc,
+			States:      states(data),
 		})
 	}
 	sort.Slice(epcs, func(i, j int) bool { return epcs[i].Code < epcs[j].Code })
@@ -229,6 +231,26 @@ func accessRuleString(get, set, inf string) string {
 		parts = append(parts, "Get")
 	}
 	return strings.Join(parts, "/")
+}
+
+// states returns the names of d's state values by EDT, or nil if it has none.
+func states(d mraData) map[string]string {
+	m := map[string]string{}
+	for _, sub := range d.OneOf {
+		maps.Copy(m, states(resolveRef(sub)))
+	}
+	if d.Type == "state" {
+		var items []mraEnumItem
+		if err := json.Unmarshal(d.Enum, &items); err == nil {
+			for _, it := range items {
+				m[strings.ToUpper(strings.TrimPrefix(it.EDT, "0x"))] = it.Descriptions.Ja
+			}
+		}
+	}
+	if len(m) == 0 {
+		return nil
+	}
+	return m
 }
 
 func enumSummary(d mraData) string {

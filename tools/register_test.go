@@ -169,6 +169,9 @@ func TestNewServer(t *testing.T) {
 	if init.Capabilities == nil || init.Capabilities.Extensions[SkillsExtension] == nil {
 		t.Errorf("capabilities do not advertise the %s extension", SkillsExtension)
 	}
+	if init.Capabilities == nil || init.Capabilities.Extensions[EventsExtension] == nil {
+		t.Errorf("capabilities do not advertise the %s extension", EventsExtension)
+	}
 
 	res, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
