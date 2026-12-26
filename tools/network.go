@@ -140,6 +140,8 @@ type propertyValue struct {
 	EDTHex           string `json:"edt_hex"`
 	EDTBytes         int    `json:"edt_bytes"`
 	ManufacturerName string `json:"manufacturer_name,omitempty"`
+	// EPCs lists the properties of a property map (EPC 9D, 9E or 9F).
+	EPCs []string `json:"epcs,omitempty"`
 }
 
 func getProperty(ctx context.Context, _ *mcp.CallToolRequest, params *getPropertyParams) (*mcp.CallToolResult, any, error) {
@@ -163,6 +165,11 @@ func getProperty(ctx context.Context, _ *mcp.CallToolRequest, params *getPropert
 	if epcCode == 0x8A {
 		if name, ok := manufacturers.Lookup(edt); ok {
 			result.ManufacturerName = name
+		}
+	}
+	if epcCode >= 0x9D && epcCode <= 0x9F {
+		if epcs, err := echonet.ParsePropertyMap(edt); err == nil {
+			result.EPCs = formatEPCs(epcs)
 		}
 	}
 	return jsonResult(result)
