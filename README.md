@@ -56,7 +56,7 @@ Communicates with ECHONET Lite devices on the same LAN over UDP (port 3610).
 | Tool | Description |
 |---|---|
 | `discover_devices` | Discover devices on the LAN via multicast (224.0.23.0) |
-| `get_property` | Read an EPC property value from a device with Get. For EPC `8A` (manufacturer code), a `manufacturer_name` field is added automatically |
+| `get_property` | Read an EPC property value from a device with Get. For EPC `8A` (manufacturer code), a `manufacturer_name` field is added automatically. For EPC `9D` / `9E` / `9F` (property maps), an `epcs` field lists the EPCs |
 | `set_property` | Write an EPC property value to a device with SetC (response required). **This changes the actual state of the device** (`ReadOnlyHint: false` / `DestructiveHint: true`) |
 
 ### Product Search (HTTP)

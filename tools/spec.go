@@ -309,6 +309,15 @@ func formatEPC(epc byte) string {
 	return fmt.Sprintf("%02X", epc)
 }
 
+// formatEPCs formats each of epcs with formatEPC.
+func formatEPCs(epcs []byte) []string {
+	s := make([]string, len(epcs))
+	for i, epc := range epcs {
+		s[i] = formatEPC(epc)
+	}
+	return s
+}
+
 // hexJoin renders edt as a space-separated uppercase hex string, e.g. "30 01".
 func hexJoin(edt []byte) string {
 	parts := make([]string, len(edt))
