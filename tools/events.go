@@ -251,8 +251,7 @@ type eventHub struct {
 	idleTimeout     time.Duration
 
 	// lifecycle guards the listener. It is separate from mu because closing
-	// the listener waits for a request in progress, whose response can only
-	// arrive while receiveINF is free to take mu.
+	// the listener waits for a running receiveINF, which takes mu.
 	lifecycle sync.Mutex
 	listener  io.Closer
 	idleTimer *time.Timer

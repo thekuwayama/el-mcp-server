@@ -712,10 +712,10 @@ func renderSmartmeterUI(ctx context.Context, _ *mcp.CallToolRequest, params *ren
 // smartmeterHistoryMu serializes fetchSmartmeterHistory. Its
 // get-original/set/read/restore sequence on EPC 0xE5 must not interleave with
 // another call: otherwise a second call may take the first call's temporary
-// value as the "original" and restore it last, leaving 0xE5 changed. udpMu only
-// serializes individual requests, so it does not cover the whole sequence. One
-// lock for all meters is enough: udpMu already lets only one request through
-// at a time, and there is normally a single meter.
+// value as the "original" and restore it last, leaving 0xE5 changed. The
+// echonet package only serializes individual requests to a device, so it does
+// not cover the whole sequence. One lock for all meters is enough: there is
+// normally a single meter.
 var smartmeterHistoryMu sync.Mutex
 
 // fetchSmartmeterHistory fills day's slots and totals from the half-hourly

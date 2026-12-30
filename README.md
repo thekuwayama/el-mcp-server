@@ -71,7 +71,7 @@ Delivers the property value notifications (INF) that devices send on their own a
 - Devices only announce the EPCs in their status change announcement property map (EPC `9D`). For other EPCs, call `get_property` periodically to detect changes
 - Poll is the only delivery mode. The client must support MCP protocol 2026-07-28 or later and MCP Events
 - In Claude Code this is a beta feature: start it with the environment variable `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` ([documentation](https://code.claude.com/docs/en/mcp#mcp-events))
-- UDP port 3610 stays bound during a subscription and is released about 2 seconds after it ends. During a subscription, other el-mcp-server processes on the same machine cannot communicate with devices
+- UDP port 3610 stays bound during a subscription and is released about 2 seconds after it ends. During a subscription, other el-mcp-server processes on the same machine cannot communicate with devices. To use it from several sessions, share one process in [HTTP mode](#running)
 
 ### Product Search (HTTP)
 
@@ -143,7 +143,7 @@ sequenceDiagram
 
 `discover_devices` / `get_property` / `set_property` can only reach devices on the LAN that the machine running el-mcp-server belongs to.
 
-ECHONET Lite devices send their responses to UDP port 3610 regardless of the source port of the request, so el-mcp-server binds UDP port 3610 on every tool call, not only for `discover_devices` but also for `get_property` / `set_property` / `render_*_ui` (`SO_REUSEADDR` / `SO_REUSEPORT` are not set). During an event subscription, they share the socket that is kept bound.
+ECHONET Lite devices send their responses to UDP port 3610 regardless of the source port of the request, so el-mcp-server binds UDP port 3610 while it communicates, not only for `discover_devices` but also for `get_property` / `set_property` / `render_*_ui` (`SO_REUSEADDR` / `SO_REUSEPORT` are not set). Concurrent tool calls and event subscriptions share one socket, and each receives only the frames meant for it. Requests to the same device are sent one at a time.
 
 If the EPC is not writable or the EDT is malformed, the device returns `SetC_SNA` and `set_property` reports it as an error.
 

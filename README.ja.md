@@ -69,7 +69,7 @@ ECHONET Lite Appendix の公式機械可読版 [MRA (Machine Readable Appendix)]
 - 通知されるのは、機器の状変アナウンスプロパティマップ（EPC `9D`）に含まれる EPC だけです。含まれない EPC の変化は、`get_property` を定期的に呼び出して調べてください
 - 配信方式は poll のみです。MCP プロトコル 2026-07-28 以降と MCP Events に対応したクライアントが必要です
 - Claude Code ではベータ機能のため、環境変数 `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` を付けて起動してください（[ドキュメント](https://code.claude.com/docs/ja/mcp#mcp-events)）
-- 購読中は UDP ポート 3610 を bind し続け、購読をやめると約 2 秒後に解放します。購読中は、同じマシンで動く別の el-mcp-server プロセスは機器と通信できません
+- 購読中は UDP ポート 3610 を bind し続け、購読をやめると約 2 秒後に解放します。購読中は、同じマシンで動く別の el-mcp-server プロセスは機器と通信できません。複数のセッションから使う場合は、[HTTP モード](#起動)で 1 つのプロセスを共有してください
 
 ### 製品検索（HTTP）
 
@@ -141,7 +141,7 @@ sequenceDiagram
 
 `discover_devices` / `get_property` / `set_property` が通信できるのは、el-mcp-server を起動したマシンが属する LAN 上の機器のみです。
 
-ECHONET Lite 機器は要求の送信元ポートにかかわらず UDP ポート 3610 へ応答を返すため、el-mcp-server は `discover_devices` だけでなく `get_property` / `set_property` / `render_*_ui` でも、ツール呼び出しのたびに UDP ポート 3610 を bind します（`SO_REUSEADDR` / `SO_REUSEPORT` は設定しません）。イベントの購読中は、bind したままのソケットを共有します。
+ECHONET Lite 機器は要求の送信元ポートにかかわらず UDP ポート 3610 へ応答を返すため、el-mcp-server は `discover_devices` だけでなく `get_property` / `set_property` / `render_*_ui` でも、通信中は UDP ポート 3610 を bind します（`SO_REUSEADDR` / `SO_REUSEPORT` は設定しません）。並行するツール呼び出しとイベントの購読は 1 つのソケットを共有し、それぞれ自分宛てのフレームだけを受け取ります。同じ機器への要求は 1 件ずつ送ります。
 
 EPC が書き込み不可、または EDT の形式が不正な場合、機器は `SetC_SNA` を返し、`set_property` はエラーとして報告します。
 

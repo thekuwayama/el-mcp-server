@@ -15,63 +15,49 @@ func TestParseDiscoverResponse(t *testing.T) {
 	// Instance list with two EOJs: home air conditioner 013001 and storage battery 027D01.
 	instanceList := []byte{0x02, 0x01, 0x30, 0x01, 0x02, 0x7D, 0x01}
 
-	frame := func(tid uint16, esv byte, props ...Property) []byte {
-		data, err := (&Frame{
-			TID:   tid,
-			SEOJ:  NodeProfileEOJ,
-			DEOJ:  ControllerEOJ,
-			ESV:   esv,
-			Props: props,
-		}).Encode()
-		if err != nil {
-			t.Fatalf("Encode() error = %v", err)
-		}
-		return data
+	frame := func(tid uint16, esv byte, props ...Property) *Frame {
+		return &Frame{TID: tid, SEOJ: NodeProfileEOJ, DEOJ: ControllerEOJ, ESV: esv, Props: props}
 	}
 
 	tests := []struct {
 		name     string
-		data     []byte
+		resp     *Frame
 		wantEOJs []uint32
 		wantOK   bool
 	}{
 		{
 			name:     "Get_Res with matching TID",
-			data:     frame(tid, ESVGetRes, Property{EPC: 0xD6, EDT: instanceList}),
+			resp:     frame(tid, ESVGetRes, Property{EPC: 0xD6, EDT: instanceList}),
 			wantEOJs: []uint32{0x013001, 0x027D01},
 			wantOK:   true,
 		},
 		{
 			name:     "Get_Res with empty instance list",
-			data:     frame(tid, ESVGetRes, Property{EPC: 0xD6, EDT: []byte{0x00}}),
+			resp:     frame(tid, ESVGetRes, Property{EPC: 0xD6, EDT: []byte{0x00}}),
 			wantEOJs: []uint32{},
 			wantOK:   true,
 		},
 		{
 			name: "Get_Res with different TID (late response to another request)",
-			data: frame(tid+1, ESVGetRes, Property{EPC: 0xD6, EDT: instanceList}),
+			resp: frame(tid+1, ESVGetRes, Property{EPC: 0xD6, EDT: instanceList}),
 		},
 		{
 			name: "Get_SNA with matching TID",
-			data: frame(tid, ESVGetSNA, Property{EPC: 0xD6}),
+			resp: frame(tid, ESVGetSNA, Property{EPC: 0xD6}),
 		},
 		{
 			name: "INF instance list notification",
-			data: frame(tid, ESVInf, Property{EPC: 0xD5, EDT: instanceList}),
+			resp: frame(tid, ESVInf, Property{EPC: 0xD5, EDT: instanceList}),
 		},
 		{
 			name: "Get_Res without EPC 0xD6",
-			data: frame(tid, ESVGetRes, Property{EPC: 0x80, EDT: []byte{0x30}}),
-		},
-		{
-			name: "undecodable packet",
-			data: []byte{0x10, 0x81, 0x12},
+			resp: frame(tid, ESVGetRes, Property{EPC: 0x80, EDT: []byte{0x30}}),
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			eojs, ok := parseDiscoverResponse(tt.data, tid)
+			eojs, ok := parseDiscoverResponse(tt.resp, tid)
 			if ok != tt.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, tt.wantOK)
 			}
@@ -303,60 +289,6 @@ func TestGetPropertiesNoEPCs(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Errorf("GetProperties() = %v, want empty", got)
-	}
-}
-
-func TestReceiveDeadline(t *testing.T) {
-	// Without a ctx deadline, the timeout decides.
-	before := time.Now()
-	got := receiveDeadline(context.Background(), 5*time.Second)
-	if got.Before(before.Add(5*time.Second)) || got.After(time.Now().Add(5*time.Second)) {
-		t.Errorf("receiveDeadline(no ctx deadline) = %v, want about now+5s", got)
-	}
-
-	// An earlier ctx deadline wins over the timeout.
-	ctxDeadline := time.Now().Add(time.Second)
-	ctx, cancel := context.WithDeadline(context.Background(), ctxDeadline)
-	defer cancel()
-	if got := receiveDeadline(ctx, 5*time.Second); !got.Equal(ctxDeadline) {
-		t.Errorf("receiveDeadline(earlier ctx deadline) = %v, want %v", got, ctxDeadline)
-	}
-
-	// A later ctx deadline leaves the timeout in place.
-	ctx2, cancel2 := context.WithDeadline(context.Background(), time.Now().Add(time.Hour))
-	defer cancel2()
-	if got := receiveDeadline(ctx2, 5*time.Second); got.After(time.Now().Add(5 * time.Second)) {
-		t.Errorf("receiveDeadline(later ctx deadline) = %v, want about now+5s", got)
-	}
-}
-
-func TestCancelOnDoneUnblocksRead(t *testing.T) {
-	// Loopback with an ephemeral port: nothing is sent on the LAN.
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatalf("ListenUDP: %v", err)
-	}
-	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		t.Fatalf("SetDeadline: %v", err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	stop := cancelOnDone(ctx, conn)
-	defer stop()
-
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		cancel()
-	}()
-
-	start := time.Now()
-	_, _, err = conn.ReadFromUDP(make([]byte, 16))
-	if err == nil {
-		t.Fatal("ReadFromUDP returned without error, want deadline error")
-	}
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Errorf("ReadFromUDP took %v after cancel, want it to return promptly", elapsed)
 	}
 }
 

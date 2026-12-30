@@ -56,8 +56,7 @@ type discoverDevicesParams struct {
 }
 
 // manufacturerTimeout bounds each EPC 8A Get that discover_devices sends after
-// the discovery. The Gets run one at a time, because every request binds UDP
-// port 3610.
+// the discovery. The Gets run one at a time.
 const manufacturerTimeout = 2 * time.Second
 
 type discoveredDevice struct {

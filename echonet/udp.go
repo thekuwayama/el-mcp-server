@@ -6,11 +6,8 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"sync"
 	"sync/atomic"
 	"time"
-
-	"golang.org/x/net/ipv4"
 )
 
 var tidCounter atomic.Uint32
@@ -25,113 +22,26 @@ func nextTID() uint16 {
 	return uint16(tidCounter.Add(1))
 }
 
-// udpMu serializes access to UDP port UDPPort. ECHONET Lite peers conventionally
-// send responses back to the fixed port UDPPort regardless of the request's
-// source port, so both unicast Send and multicast Discover must themselves bind
-// to UDPPort to receive them. Only one such binding can exist on the host at a
-// time, so callers share this lock instead of using an ephemeral source port.
-// While a Listener holds the binding, they share its socket under the same lock.
-var udpMu sync.Mutex
-
-// receiveDeadline returns the earlier of now+timeout and ctx's deadline, so a
-// socket deadline never outlives the caller's context.
-func receiveDeadline(ctx context.Context, timeout time.Duration) time.Time {
-	deadline := time.Now().Add(timeout)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		return d
-	}
-	return deadline
-}
-
-// cancelOnDone unblocks any pending read or write on conn once ctx is done,
-// by moving its deadline into the past. The returned stop function must be
-// called before conn is closed.
-func cancelOnDone(ctx context.Context, conn *net.UDPConn) (stop func() bool) {
-	return context.AfterFunc(ctx, func() {
-		_ = conn.SetDeadline(time.Unix(1, 0))
-	})
-}
-
 // Send sends a frame to the given IP address (unicast) and waits for a
-// matching response, until timeout elapses or ctx is done.
+// matching response, until timeout elapses or ctx is done. Requests to the
+// same device are sent one at a time; timeout does not include that wait.
 func Send(ctx context.Context, ip string, frame *Frame, timeout time.Duration) (*Frame, error) {
-	udpMu.Lock()
-	defer udpMu.Unlock()
-
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
 	raddr := &net.UDPAddr{IP: net.ParseIP(ip), Port: UDPPort}
 	if raddr.IP == nil {
 		return nil, fmt.Errorf("invalid IP address: %s", ip)
 	}
-
-	data, err := frame.Encode()
-	if err != nil {
-		return nil, fmt.Errorf("encode frame: %w", err)
-	}
-
-	if activeListener != nil {
-		var resp *Frame
-		err := activeListener.exchange(ctx, data, raddr, timeout, func(src net.IP, data []byte) bool {
-			if resp == nil {
-				resp, _ = matchResponse(src, data, raddr.IP, frame.TID)
-			}
-			return resp != nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		return resp, nil
-	}
-
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{Port: UDPPort})
-	if err != nil {
-		return nil, fmt.Errorf("listen udp :%d: %w", UDPPort, err)
-	}
-	defer conn.Close()
-
-	if err := conn.SetDeadline(receiveDeadline(ctx, timeout)); err != nil {
-		return nil, err
-	}
-	stop := cancelOnDone(ctx, conn)
-	defer stop()
-
-	if _, err := conn.WriteToUDP(data, raddr); err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-		return nil, fmt.Errorf("write udp: %w", err)
-	}
-
-	buf := make([]byte, 1500)
-	for {
-		n, src, err := conn.ReadFromUDP(buf)
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
-			}
-			return nil, fmt.Errorf("read udp: %w", err)
-		}
-		if resp, ok := matchResponse(src.IP, buf[:n], raddr.IP, frame.TID); ok {
-			return resp, nil
-		}
-	}
+	return defaultHub.send(ctx, frame, raddr, timeout)
 }
 
-// matchResponse decodes data and reports whether it is the response from ip to
-// the request identified by tid. An INF is never a response, even though its
-// TID, chosen by the device, can happen to equal tid.
-func matchResponse(src net.IP, data []byte, ip net.IP, tid uint16) (*Frame, bool) {
-	if !src.Equal(ip) {
-		return nil, false
+// isResponse reports whether f is a response to the request identified by tid.
+// Checking the ESV matters because the TID of an INF or a request, chosen by
+// the device, can happen to equal tid.
+func isResponse(f *Frame, tid uint16) bool {
+	switch f.ESV {
+	case ESVGetRes, ESVGetSNA, ESVSetRes, ESVSetCSNA:
+		return f.TID == tid
 	}
-	resp, err := Decode(data)
-	if err != nil || resp.TID != tid || resp.ESV == ESVInf {
-		return nil, false
-	}
-	return resp, true
+	return false
 }
 
 // DiscoverResult holds the result of a device discovery.
@@ -144,86 +54,27 @@ type DiscoverResult struct {
 // and collects responses until the timeout expires. If ctx is canceled
 // first, collection stops and ctx's error is returned.
 func Discover(ctx context.Context, timeout time.Duration) ([]DiscoverResult, error) {
-	udpMu.Lock()
-	defer udpMu.Unlock()
+	return defaultHub.discover(ctx, timeout)
+}
 
+func (h *hub) discover(ctx context.Context, timeout time.Duration) ([]DiscoverResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
 	tid := nextTID()
-	data, err := NewGetRequest(tid, NodeProfileEOJ, 0xD6).Encode()
-	if err != nil {
-		return nil, fmt.Errorf("encode frame: %w", err)
-	}
-	dst := &net.UDPAddr{
-		IP:   net.ParseIP(MulticastAddr),
-		Port: UDPPort,
-	}
+	dst := &net.UDPAddr{IP: net.ParseIP(MulticastAddr), Port: UDPPort}
 	c := &discoverCollector{tid: tid, seen: map[string]bool{}}
-
-	if activeListener != nil {
-		err := activeListener.exchange(ctx, data, dst, timeout, func(src net.IP, data []byte) bool {
-			c.add(src, data)
-			return false
-		})
-		// Running out of time is the normal end of the collection window.
-		if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-			return c.results, nil
-		}
-		return nil, err
+	err := h.exchange(ctx, NewGetRequest(tid, NodeProfileEOJ, 0xD6), dst, timeout, func(src net.IP, f *Frame) bool {
+		c.add(src, f)
+		return false
+	})
+	// Running out of time, even at ctx's deadline, is the normal end of the
+	// collection window. A canceled caller no longer wants the results.
+	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return c.results, nil
 	}
-
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{Port: UDPPort})
-	if err != nil {
-		return nil, fmt.Errorf("listen udp :%d: %w", UDPPort, err)
-	}
-	defer conn.Close()
-
-	// Enable multicast loopback so that emulators running on the same host respond.
-	p := ipv4.NewPacketConn(conn)
-	_ = p.SetMulticastLoopback(true)
-
-	// Explicitly select the outgoing interface for the multicast send. Without
-	// this, the socket (bound to 0.0.0.0) relies on the OS's default route to
-	// pick an interface, which can point at a non-multicast-capable interface
-	// (e.g. a VPN tunnel) and fail with "sendto: no route to host".
-	iface, err := defaultMulticastInterface()
-	if err != nil {
-		return nil, err
-	}
-	if err := p.SetMulticastInterface(iface); err != nil {
-		return nil, fmt.Errorf("set multicast interface %s: %w", iface.Name, err)
-	}
-
-	deadline := receiveDeadline(ctx, timeout)
-	if err := conn.SetDeadline(deadline); err != nil {
-		return nil, err
-	}
-	stop := cancelOnDone(ctx, conn)
-	defer stop()
-
-	if _, err := conn.WriteTo(data, dst); err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-		return nil, fmt.Errorf("multicast write: %w", err)
-	}
-
-	buf := make([]byte, 1500)
-	for time.Now().Before(deadline) {
-		n, src, err := conn.ReadFromUDP(buf)
-		if err != nil {
-			break
-		}
-		c.add(src.IP, buf[:n])
-	}
-	// A canceled caller no longer wants the results. Reaching ctx's deadline,
-	// on the other hand, is just an earlier end of the collection window.
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return nil, ctx.Err()
-	}
-	return c.results, nil
+	return nil, err
 }
 
 // discoverCollector gathers the responses to the discovery request tid.
@@ -233,16 +84,16 @@ type discoverCollector struct {
 	results []DiscoverResult
 }
 
-// add records the device at src if data is its first valid response. The IP is
-// only marked as seen then, so that stray packets (e.g. a late response to an
+// add records the device at src if f is its first valid response. The IP is
+// only marked as seen then, so that stray frames (e.g. a late response to an
 // earlier get_property, a Get_SNA or an unsolicited INF) do not hide the real
 // response.
-func (c *discoverCollector) add(src net.IP, data []byte) {
+func (c *discoverCollector) add(src net.IP, f *Frame) {
 	ip := src.String()
 	if c.seen[ip] {
 		return
 	}
-	eojs, ok := parseDiscoverResponse(data, c.tid)
+	eojs, ok := parseDiscoverResponse(f, c.tid)
 	if !ok {
 		return
 	}
@@ -250,15 +101,11 @@ func (c *discoverCollector) add(src net.IP, data []byte) {
 	c.results = append(c.results, DiscoverResult{IP: ip, EOJs: eojs})
 }
 
-// parseDiscoverResponse checks whether data is a Get_Res to the discovery
+// parseDiscoverResponse checks whether resp is a Get_Res to the discovery
 // request identified by tid and, if so, returns the EOJs listed in its
-// self-node instance list S (EPC 0xD6). It reports false for frames that fail
-// to decode, carry a different TID, are not Get_Res, or lack EPC 0xD6.
-func parseDiscoverResponse(data []byte, tid uint16) ([]uint32, bool) {
-	resp, err := Decode(data)
-	if err != nil {
-		return nil, false
-	}
+// self-node instance list S (EPC 0xD6). It reports false for frames that carry
+// a different TID, are not Get_Res, or lack EPC 0xD6.
+func parseDiscoverResponse(resp *Frame, tid uint16) ([]uint32, bool) {
 	if resp.TID != tid || resp.ESV != ESVGetRes {
 		return nil, false
 	}
