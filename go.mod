@@ -3,7 +3,7 @@ module github.com/thekuwayama/el-mcp-server
 go 1.27.4
 
 require (
-	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	golang.org/x/net v0.65.0
 )
 
