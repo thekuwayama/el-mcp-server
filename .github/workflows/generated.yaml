@@ -24,7 +24,7 @@ jobs:
 
       # does nothing when there is no diff; force-pushes and updates the PR if one is already open
       - name: Create pull request if generated files changed
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
         with:
           branch: bot/update-generated-files
           delete-branch: true
